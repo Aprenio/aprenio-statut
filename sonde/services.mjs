@@ -5,6 +5,8 @@
 // - parcours : avec le compte d'essai (secrets SONDE_EMAIL et SONDE_MOT_DE_PASSE), la vérification devient le
 //   parcours d'un utilisateur (se connecter, lire ses droits, se déconnecter : verifications.mjs).
 export const SUPABASE = 'https://wlqanyqgskwdpuztaglr.supabase.co'
+/** L'engagement de disponibilité de chaque service, par mois (rapport mensuel, tableau de la page). */
+export const OBJECTIF_DISPONIBILITE = 99.9
 
 export const SERVICES = [
   { id: 'plateforme', nom: 'Plateforme', url: 'https://aprenio.fr/', contient: '<div id="root"' },

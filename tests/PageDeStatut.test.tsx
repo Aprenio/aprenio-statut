@@ -115,6 +115,18 @@ describe('la carte', () => {
   })
 })
 
+describe('la disponibilité mois par mois', () => {
+  it('un tableau des mois, le mois en cours marqué, « sous l’objectif » quand l’engagement n’est pas tenu', async () => {
+    await monter()
+    expect(screen.getByText('Disponibilité mois par mois')).toBeTruthy()
+    const lignes = screen.getAllByRole('row').filter((l) => /\d{4}/.test(l.querySelector('th')?.textContent ?? ''))
+    expect(lignes.map((l) => l.querySelector('th')?.textContent)).toEqual(['Décembre 2026 (en cours)', 'Novembre 2026', 'Octobre 2026', 'Septembre 2026'])
+    const octobre = lignes[2].querySelectorAll('td')
+    expect(octobre[2].textContent).toBe(`99,89${ESP}% · sous l’objectif · 1 incident`)
+    expect(screen.getByText(/Objectif : 99,9/)).toBeTruthy()
+  })
+})
+
 describe('la mise à jour automatique', () => {
   it('toutes les 30 secondes, en pause quand l’onglet est caché, rattrapée à son retour', async () => {
     const charger = await monter()

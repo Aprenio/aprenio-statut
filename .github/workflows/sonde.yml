@@ -13,6 +13,10 @@ on:
         description: 'Envoyer un ticket d’essai (ouvert puis fermé aussitôt)'
         type: boolean
         default: false
+      rapport_essai:
+        description: 'Envoyer le rapport du mois en cours (pour voir à quoi il ressemble)'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ['site/**', 'sonde/**', '.github/workflows/sonde.yml']
@@ -68,9 +72,11 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           ALERTER: ${{ vars.ALERTER }}
           ESSAI: ${{ inputs.essai_alerte }}
+          RAPPORT_ESSAI: ${{ inputs.rapport_essai }}
         run: |
           node sonde/alertes.mjs donnees/donnees.json
           if [ "$ESSAI" = "true" ]; then node sonde/alertes.mjs donnees/donnees.json --essai; fi
+          if [ "$RAPPORT_ESSAI" = "true" ]; then node sonde/alertes.mjs donnees/donnees.json --rapport-essai; fi
 
       - name: Garder les mesures
         working-directory: donnees

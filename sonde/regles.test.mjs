@@ -8,6 +8,7 @@ import {
   appliquerMesure,
   appliquerTicketsMaintenance,
   commentaireFermeture,
+  construireRapports,
   construireStatut,
   construireTemps,
   dateParis,
@@ -18,7 +19,9 @@ import {
   lireFormulaire,
   maintenanceDuTicket,
   nettoyerMessage,
+  rapportAEnvoyer,
   ticketOuverture,
+  ticketRapport,
 } from './regles.mjs'
 
 const PLATEFORME = { id: 'plateforme', nom: 'Plateforme' }
@@ -277,5 +280,49 @@ describe('la courbe des temps de réponse', () => {
     passer([ok(T0 + 5 * MIN)], d)
     elaguer(d, T0 + 5 * MIN)
     assert.deepEqual(d.services.plateforme.mesures.map(([t]) => t), [Math.round(T0 / 1000)])
+  })
+})
+
+describe('le rapport mensuel', () => {
+  // une panne de 15 min le 4 décembre, puis des vérifications réussies
+  const decembre = () => {
+    const d = passer([ok(T0, 200), ko(T0 + 5 * MIN), ko(T0 + 10 * MIN), ok(T0 + 20 * MIN, 400)])
+    d.incidents[0].messages = [{ id: 1, t: iso(T0 + 12 * MIN), texte: 'Panne chez l’hébergeur.' }]
+    return d
+  }
+
+  it('les comptes du mois : vérifications, réussites, incidents et durée des pannes', () => {
+    assert.deepEqual(decembre().mois['2026-12'].plateforme, { total: 4, ok: 2, lents: 0, ms: 600, incidents: 1, minutesPanne: 15, minutesLenteur: 0 })
+  })
+
+  it('le rapport du mois précédent, une seule fois ; pas de rapport sans mesures', () => {
+    const d = decembre()
+    const janvier = Date.parse('2027-01-01T00:05:00Z')
+    assert.equal(rapportAEnvoyer(d, T0), null)
+    assert.equal(rapportAEnvoyer(d, janvier), '2026-12')
+    d.rapportsEnvoyes = ['2026-12']
+    assert.equal(rapportAEnvoyer(d, janvier), null)
+  })
+
+  it('le ticket : un tableau par service, les incidents et les maintenances du mois', () => {
+    const d = decembre()
+    d.maintenances.push({ id: 'maintenance-7', ticket: 7, titre: 'Mise à jour de la base', debut: '2026-12-10T19:00:00.000Z', fin: '2026-12-10T20:00:00.000Z', services: ['plateforme'], message: '' })
+    const r = ticketRapport(d, [PLATEFORME], '2026-12')
+    assert.equal(r.titre, 'Rapport de disponibilité : décembre 2026')
+    assert.deepEqual(r.etiquettes, ['rapport'])
+    assert.match(r.corps, /Objectif : 99,9 % par service\./)
+    assert.match(r.corps, /\| Plateforme \| 50,00 % \| \*\*non atteint\*\* \| 1 \| 15 min \| 300 ms \|/)
+    assert.match(r.corps, /- 4 décembre, Plateforme : panne, 15 min \(10:05 – 10:20\)\. Message : « Panne chez l’hébergeur\. »/)
+    assert.match(r.corps, /- 10 décembre \(20:00 – 21:00\) : Mise à jour de la base, Plateforme\./)
+  })
+
+  it('le tableau de la page : les mois, du plus récent au plus ancien, le mois en cours marqué', () => {
+    const d = decembre()
+    passer([ok(Date.parse('2026-11-20T10:00:00Z'))], d)
+    assert.deepEqual(construireRapports(d, [PLATEFORME], T0), [
+      { mois: '2026-12', enCours: true, services: [{ id: 'plateforme', nom: 'Plateforme', disponibilite: 50, incidents: 1, minutesPanne: 15 }] },
+      { mois: '2026-11', enCours: false, services: [{ id: 'plateforme', nom: 'Plateforme', disponibilite: 100, incidents: 0, minutesPanne: 0 }] },
+    ])
+    assert.equal(construireStatut(d, [PLATEFORME], T0).objectif, 99.9)
   })
 })

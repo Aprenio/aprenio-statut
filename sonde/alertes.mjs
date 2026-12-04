@@ -1,12 +1,13 @@
 // Les alertes : un ticket s'ouvre dans le dépôt à chaque nouvel incident et se ferme quand il se termine. GitHub
 // envoie l'e-mail aux personnes assignées : la variable ALERTER du dépôt (identifiants GitHub séparés par des
 // virgules), sinon Jamsta. Le numéro du ticket est noté dans les mesures (donnees.json). Une maintenance annoncée
-// terminée : son ticket reçoit « Maintenance terminée » et se ferme.
-// Usage : node sonde/alertes.mjs <donnees.json>          (après la sonde)
-//         node sonde/alertes.mjs <donnees.json> --essai  (un ticket d'essai, ouvert puis fermé aussitôt)
+// terminée : son ticket reçoit « Maintenance terminée » et se ferme. Le 1er du mois : le rapport du mois précédent.
+// Usage : node sonde/alertes.mjs <donnees.json>                  (après la sonde)
+//         node sonde/alertes.mjs <donnees.json> --essai          (un ticket d'essai, ouvert puis fermé aussitôt)
+//         node sonde/alertes.mjs <donnees.json> --rapport-essai  (le rapport du mois en cours, pour voir à quoi il ressemble)
 import { readFile, writeFile } from 'node:fs/promises'
 import { clientGithub } from './github.mjs'
-import { alertesAEnvoyer, commentaireFermeture, heureParis, ticketOuverture } from './regles.mjs'
+import { alertesAEnvoyer, commentaireFermeture, heureParis, moisParis, rapportAEnvoyer, ticketOuverture, ticketRapport } from './regles.mjs'
 import { SERVICES } from './services.mjs'
 
 const [fichier, option] = process.argv.slice(2)
@@ -43,6 +44,14 @@ if (option === '--essai') {
 }
 
 const donnees = JSON.parse(await readFile(fichier, 'utf8'))
+
+if (option === '--rapport-essai') {
+  const { titre, corps, etiquettes } = ticketRapport(donnees, SERVICES, moisParis(Date.now()))
+  const numero = await ouvrirTicket({ titre: `${titre} (en cours, essai)`, corps, etiquettes: [...etiquettes, 'essai'] })
+  console.log(`Rapport d’essai : ticket n° ${numero}.`)
+  process.exit(0)
+}
+
 const { ouvrir, fermer, maintenancesFinies } = alertesAEnvoyer(donnees)
 let modifie = false
 for (const incident of ouvrir) {
@@ -75,5 +84,16 @@ for (const m of maintenancesFinies) {
     console.log(`Ticket de maintenance n° ${m.ticket} non fermé, nouvel essai au prochain passage : ${e.message}`)
   }
 }
+const mois = rapportAEnvoyer(donnees, Date.now())
+if (mois) {
+  try {
+    const numero = await ouvrirTicket(ticketRapport(donnees, SERVICES, mois))
+    ;(donnees.rapportsEnvoyes ??= []).push(mois)
+    modifie = true
+    console.log(`Rapport de ${mois} envoyé : ticket n° ${numero}.`)
+  } catch (e) {
+    console.log(`Rapport de ${mois} non envoyé, nouvel essai au prochain passage : ${e.message}`)
+  }
+}
 if (modifie) await writeFile(fichier, `${JSON.stringify(donnees, null, 1)}\n`)
-if (!ouvrir.length && !fermer.length && !maintenancesFinies.length) console.log('Aucune alerte à envoyer.')
+if (!ouvrir.length && !fermer.length && !maintenancesFinies.length && !mois) console.log('Aucune alerte à envoyer.')

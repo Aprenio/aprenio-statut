@@ -61,6 +61,14 @@ export interface Annonce {
   message: string
 }
 
+/** La disponibilité d'un mois (tableau « mois par mois », rapport mensuel). */
+export interface RapportMois {
+  /** AAAA-MM */
+  mois: string
+  enCours: boolean
+  services: { id: string; nom: string; disponibilite: number | null; incidents: number; minutesPanne: number }[]
+}
+
 /** La réponse de GET /api/status. */
 export interface ReponseStatut {
   /** quand le serveur a calculé ces données, ISO 8601 */
@@ -68,6 +76,10 @@ export interface ReponseStatut {
   services: Service[]
   /** les maintenances en cours ou à venir */
   annonces?: Annonce[]
+  /** l'engagement de disponibilité par service et par mois, en % */
+  objectif?: number
+  /** les mois, du plus récent au plus ancien */
+  rapports?: RapportMois[]
 }
 
 /** Jours affichés quand la place le permet (de J-89 à aujourd'hui). */
@@ -218,6 +230,13 @@ export function formatDuree(minutes: number): string {
 /** « Jeudi 3 décembre 2026 » (la date seule : aucun décalage de fuseau). */
 export function formatDateLongue(date: string): string {
   return majuscule(DATE_LONGUE.format(new Date(`${date}T00:00:00Z`)))
+}
+
+const NOM_MOIS = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+/** « Décembre 2026 » (mois AAAA-MM). */
+export function formatMois(mois: string): string {
+  return majuscule(NOM_MOIS.format(new Date(`${mois}-15T12:00:00Z`)))
 }
 
 /** « 3 décembre ». */

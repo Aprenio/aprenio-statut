@@ -29,6 +29,7 @@ import {
   formatDateCourte,
   formatDateLongue,
   formatHeure,
+  formatMois,
   formatPeriode,
   formatPourcentage,
   historiqueIncidents,
@@ -41,6 +42,7 @@ import {
   type Incident,
   type Jour,
   type NiveauJour,
+  type RapportMois,
   type ReponseStatut,
   type Service,
 } from './modele'
@@ -89,6 +91,7 @@ export function PageDeStatut({ charger, titre = 'État des services', niveauTitr
           <div className="flex flex-col gap-4 border-t border-bord px-4 py-4 sm:px-6">
             <Legende />
             <Historique services={donnees.services} maintenant={maintenant} />
+            <RapportsMensuels rapports={donnees.rapports ?? []} objectif={donnees.objectif} />
           </div>
         </>
       ) : erreur ? (
@@ -431,6 +434,60 @@ function Historique({ services, maintenant }: { services: readonly Service[]; ma
       ) : (
         <p className="mt-2 text-sm text-doux">Aucun incident sur la période.</p>
       )}
+    </details>
+  )
+}
+
+/** La disponibilité mois par mois (le mois en cours compris), « sous l'objectif » quand l'engagement n'est pas tenu. */
+function RapportsMensuels({ rapports, objectif }: { rapports: readonly RapportMois[]; objectif?: number }) {
+  if (!rapports.length) return null
+  const colonnes = [...new Map(rapports.flatMap((r) => r.services.map((s) => [s.id, s.nom] as const))).entries()]
+  return (
+    <details className="group">
+      <summary className={`flex w-fit cursor-pointer list-none items-center gap-1.5 rounded text-sm font-medium text-doux hover:text-texte [&::-webkit-details-marker]:hidden ${FOCUS}`}>
+        <Icone taille="size-3.5" className="group-open:rotate-90 motion-safe:transition-transform">
+          <path d="m9 18 6-6-6-6" />
+        </Icone>
+        Disponibilité mois par mois
+      </summary>
+      <div className="mt-3 overflow-x-auto">
+        <table className="w-full text-left text-xs tabular-nums">
+          <thead>
+            <tr className="text-doux">
+              <th scope="col" className="py-1 pr-3 font-medium">
+                Mois
+              </th>
+              {colonnes.map(([id, nom]) => (
+                <th key={id} scope="col" className="py-1 pr-3 font-medium">
+                  {nom}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-bord">
+            {rapports.map((r) => (
+              <tr key={r.mois}>
+                <th scope="row" className="py-1.5 pr-3 font-normal whitespace-nowrap">
+                  {formatMois(r.mois)}
+                  {r.enCours ? <span className="text-doux"> (en cours)</span> : null}
+                </th>
+                {colonnes.map(([id]) => {
+                  const s = r.services.find((x) => x.id === id)
+                  const sous = s?.disponibilite != null && objectif !== undefined && s.disponibilite < objectif
+                  return (
+                    <td key={id} className="py-1.5 pr-3 whitespace-nowrap">
+                      {s?.disponibilite != null ? formatPourcentage(s.disponibilite) : '—'}
+                      {sous ? <span className="text-alerte"> · sous l’objectif</span> : null}
+                      {s?.incidents ? <span className="text-doux"> · {s.incidents === 1 ? '1 incident' : `${s.incidents} incidents`}</span> : null}
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {objectif !== undefined && <p className="mt-2 text-xs text-doux">Objectif : {String(objectif).replace('.', ',')}&nbsp;% de disponibilité par service et par mois.</p>}
+      </div>
     </details>
   )
 }

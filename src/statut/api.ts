@@ -2,7 +2,7 @@
    ÉTAT DES SERVICES — le branchement sur le serveur : GET /api/status. La réponse est vérifiée et remise en forme
    ici, et seulement ici : pour un serveur qui répond sous une autre forme, on n'adapte que `lireReponse`.
    ===================================================================== */
-import type { Annonce, EtatService, Gravite, Incident, Jour, MessageEquipe, ReponseStatut, Service } from './modele'
+import type { Annonce, EtatService, Gravite, Incident, Jour, MessageEquipe, RapportMois, ReponseStatut, Service } from './modele'
 
 /** Ce qui fournit les données : reçoit un signal d'annulation, rend une réponse vérifiée. */
 export type Chargeur = (signal: AbortSignal) => Promise<ReponseStatut>
@@ -55,6 +55,24 @@ function lireIncident(v: unknown): Incident | null {
   return { id, titre, gravite: gravite as Gravite, debut, fin, ...(messages.length ? { messages } : {}) }
 }
 
+function lireRapport(v: unknown): RapportMois | null {
+  if (!objet(v) || typeof v.mois !== 'string' || !/^\d{4}-\d{2}$/.test(v.mois) || !Array.isArray(v.services)) return null
+  const services = v.services.flatMap((s): RapportMois['services'] =>
+    objet(s) && texte(s.id) && texte(s.nom)
+      ? [
+          {
+            id: s.id,
+            nom: s.nom,
+            disponibilite: typeof s.disponibilite === 'number' && Number.isFinite(s.disponibilite) ? Math.min(100, Math.max(0, s.disponibilite)) : null,
+            incidents: typeof s.incidents === 'number' ? s.incidents : 0,
+            minutesPanne: typeof s.minutesPanne === 'number' ? s.minutesPanne : 0,
+          },
+        ]
+      : [],
+  )
+  return { mois: v.mois, enCours: v.enCours === true, services }
+}
+
 function lireAnnonce(v: unknown): Annonce | null {
   if (!objet(v) || !texte(v.id) || !texte(v.titre) || !instant(v.debut) || !instant(v.fin)) return null
   return { id: v.id, titre: v.titre, debut: v.debut, fin: v.fin, services: Array.isArray(v.services) ? v.services.filter(texte) : [], message: typeof v.message === 'string' ? v.message.trim() : '' }
@@ -88,5 +106,13 @@ export function lireReponse(brut: unknown): ReponseStatut {
   const services = brut.services.map(lireService).filter((s): s is Service => s !== null)
   if (!services.length) throw new ErreurStatut('Aucun service lisible dans la réponse du serveur.')
   const annonces = Array.isArray(brut.annonces) ? brut.annonces.map(lireAnnonce).filter((a): a is Annonce => a !== null) : []
-  return { genereLe: instant(brut.genereLe) ? brut.genereLe : new Date().toISOString(), services, ...(annonces.length ? { annonces } : {}) }
+  const rapports = Array.isArray(brut.rapports) ? brut.rapports.map(lireRapport).filter((r): r is RapportMois => r !== null) : []
+  const objectif = typeof brut.objectif === 'number' && brut.objectif > 0 && brut.objectif <= 100 ? brut.objectif : undefined
+  return {
+    genereLe: instant(brut.genereLe) ? brut.genereLe : new Date().toISOString(),
+    services,
+    ...(annonces.length ? { annonces } : {}),
+    ...(objectif !== undefined ? { objectif } : {}),
+    ...(rapports.length ? { rapports } : {}),
+  }
 }

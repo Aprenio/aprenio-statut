@@ -8,7 +8,7 @@
    ===================================================================== */
 import type { Chargeur } from './api'
 import { mediane, type PointHeure, type PointMesure, type Temps } from './temps'
-import { NB_JOURS, dateLocale, decalerDate, dureeMinutes, type Annonce, type Gravite, type Incident, type Jour, type ReponseStatut } from './modele'
+import { NB_JOURS, dateLocale, decalerDate, dureeMinutes, type Annonce, type Gravite, type Incident, type Jour, type RapportMois, type ReponseStatut, type Service } from './modele'
 
 /** Part de la durée d'un incident mineur comptée comme indisponibilité. */
 export const POIDS_MINEUR = 0.3
@@ -84,6 +84,35 @@ function disponibilite(incidents: readonly Incident[], maintenant: number): numb
 
 /** La réponse qu'enverrait GET /api/status à l'instant `maintenant`, la page ayant été ouverte à `ouverture`. */
 export function genererDemo(maintenant: number, ouverture: number = maintenant): ReponseStatut {
+  const r = genererJours(maintenant, ouverture)
+  return { ...r, objectif: 99.9, rapports: rapportsDemo(r.services, dateLocale(maintenant), maintenant) }
+}
+
+/** La disponibilité de chaque mois de la démonstration, d'après ses jours. */
+function rapportsDemo(services: readonly Service[], aujourdhui: string, maintenant: number): RapportMois[] {
+  const mois = [...new Set(services.flatMap((s) => s.jours.map((j) => j.date.slice(0, 7))))].sort().reverse()
+  return mois.map((m) => ({
+    mois: m,
+    enCours: m === aujourdhui.slice(0, 7),
+    services: services.flatMap((s) => {
+      const jours = s.jours.filter((j) => j.date.startsWith(m))
+      const mesures = jours.flatMap((j) => (j.disponibilite === null ? [] : [j.disponibilite]))
+      if (!mesures.length) return []
+      const incidents = jours.flatMap((j) => j.incidents).filter((i) => i.gravite !== 'maintenance')
+      return [
+        {
+          id: s.id,
+          nom: s.nom,
+          disponibilite: Math.round((mesures.reduce((a, b) => a + b, 0) / mesures.length) * 1000) / 1000,
+          incidents: incidents.length,
+          minutesPanne: Math.round(incidents.filter((i) => i.gravite === 'majeur').reduce((n, i) => n + dureeMinutes(i, maintenant), 0)),
+        },
+      ]
+    }),
+  }))
+}
+
+function genererJours(maintenant: number, ouverture: number): ReponseStatut & { annonces: Annonce[] } {
   const aujourdhui = dateLocale(maintenant)
   const debutEnCours = Math.max(instantLocal(aujourdhui, '00:01'), ouverture - EN_COURS.avant * MINUTE)
   const finEnCours = ouverture + EN_COURS.apres * MINUTE

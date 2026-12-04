@@ -79,6 +79,17 @@ describe('la réponse du serveur', () => {
     expect(r.annonces).toEqual([{ id: 'm', titre: 'Mise à jour', debut: '2026-12-04T13:00:00Z', fin: '2026-12-04T15:00:00Z', services: ['base'], message: 'Une heure.' }])
   })
 
+  it('l’objectif et la disponibilité mois par mois se lisent ; un mois illisible est écarté', () => {
+    const r = lireReponse({
+      ...VALIDE,
+      objectif: 99.9,
+      rapports: [{ mois: '2026-12', enCours: true, services: [{ id: 'api', nom: 'API', disponibilite: 99.95, incidents: 1, minutesPanne: 12 }] }, { mois: 'décembre' }],
+    })
+    expect(r.objectif).toBe(99.9)
+    expect(r.rapports).toEqual([{ mois: '2026-12', enCours: true, services: [{ id: 'api', nom: 'API', disponibilite: 99.95, incidents: 1, minutesPanne: 12 }] }])
+    expect(lireReponse({ ...VALIDE, objectif: 250 }).objectif).toBeUndefined()
+  })
+
   it('une réponse inutilisable donne une erreur claire', () => {
     expect(() => lireReponse(null)).toThrow(ErreurStatut)
     expect(() => lireReponse({ services: 'non' })).toThrow('La réponse du serveur ne contient pas la liste des services.')

@@ -55,6 +55,22 @@ describe('les données de démonstration', () => {
     expect(r.services.map((s) => formatPourcentage(disponibiliteGlobale(s.jours)!))).toEqual([`99,98${ESP}%`, `99,94${ESP}%`, `99,96${ESP}%`])
   })
 
+  it('la disponibilité mois par mois : quatre mois, celui en cours marqué ; la base sous l’objectif en octobre', () => {
+    expect(r.objectif).toBe(99.9)
+    expect(r.rapports?.map((m) => [m.mois, m.enCours])).toEqual([
+      ['2026-12', true],
+      ['2026-11', false],
+      ['2026-10', false],
+      ['2026-09', false],
+    ])
+    const octobre = r.rapports?.find((m) => m.mois === '2026-10')
+    expect(octobre?.services.map((s) => [s.id, formatPourcentage(s.disponibilite ?? 0), s.incidents, s.minutesPanne])).toEqual([
+      ['api', `100${ESP}%`, 0, 0],
+      ['web', `99,90${ESP}%`, 1, 44],
+      ['base', `99,89${ESP}%`, 1, 47],
+    ])
+  })
+
   it('l’incident en cours se résout deux minutes après l’ouverture', () => {
     const plusTard = genererDemo(OUVERTURE + 3 * MINUTE, OUVERTURE)
     expect(plusTard.services.map(etatActuel)).toEqual(['operationnel', 'operationnel', 'operationnel'])

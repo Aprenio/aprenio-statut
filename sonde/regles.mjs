@@ -1,12 +1,14 @@
-// Les règles de la sonde (fonctions pures, essayées par regles.test.mjs) : les compteurs du jour (heure de Paris),
-// l'ouverture et la fermeture automatiques des incidents, les alertes, les maintenances et les messages de l'équipe
-// (tickets du dépôt), et le statut.json que lit la page.
+// Les règles de la sonde (fonctions pures, essayées par regles.test.mjs) : les compteurs du jour et du mois (heure de
+// Paris), l'ouverture et la fermeture automatiques des incidents, les alertes, les maintenances et les messages de
+// l'équipe (tickets du dépôt), le rapport mensuel, et le statut.json que lit la page.
 // - Panne majeure : deux échecs de suite (pas de réponse, une erreur ou une page inattendue) ; elle commence au
 //   premier échec et se termine à la première réponse.
 // - Incident mineur : deux réponses lentes de suite (plus de 3 secondes) ; il se termine à la première réponse
 //   rapide, ou laisse la place à une panne majeure.
 // - Disponibilité d'un jour : la part des vérifications réussies. Pendant une maintenance annoncée, les vérifications
 //   des services concernés ne comptent pas et n'ouvrent pas d'incident.
+
+import { OBJECTIF_DISPONIBILITE as OBJECTIF } from './services.mjs'
 
 export const SEUIL_LENT_MS = 3000
 export const ECHECS_AVANT_PANNE = 2
@@ -50,8 +52,9 @@ export function appliquerMesure(donnees, def, mesure) {
   // la courbe des temps de réponse : [instant en secondes, durée en ms, 1 réussie | 0 échec]
   ;(s.mesures ??= []).push([Math.round(mesure.t / 1000), mesure.ms, mesure.ok ? 1 : 0])
   const jour = (s.jours[dateParis(mesure.t)] ??= { total: 0, ok: 0, lents: 0, ms: 0 })
+  const mois = compteMois(donnees, def.id, mesure.t)
   const ouvert = () => donnees.incidents.find((i) => i.service === def.id && i.fin === null)
-  const ouvrir = (gravite, debut) =>
+  const ouvrir = (gravite, debut) => {
     donnees.incidents.push({
       id: `${def.id}-${debut}`,
       service: def.id,
@@ -60,7 +63,18 @@ export function appliquerMesure(donnees, def, mesure) {
       debut,
       fin: null,
     })
+    compteMois(donnees, def.id, Date.parse(debut)).incidents++
+  }
+  // un incident terminé : sa durée compte dans le mois où il a commencé
+  const clore = (i, fin) => {
+    i.fin = fin
+    const c = compteMois(donnees, def.id, Date.parse(i.debut))
+    const minutes = (Date.parse(fin) - Date.parse(i.debut)) / 60_000
+    if (i.gravite === 'majeur') c.minutesPanne += minutes
+    else c.minutesLenteur += minutes
+  }
   jour.total++
+  mois.total++
 
   if (!mesure.ok) {
     s.echecsDeSuite++
@@ -69,7 +83,7 @@ export function appliquerMesure(donnees, def, mesure) {
     if (s.echecsDeSuite === 1) s.premierEchec = instant
     if (s.echecsDeSuite >= ECHECS_AVANT_PANNE) {
       const i = ouvert()
-      if (i?.gravite === 'mineur') i.fin = s.premierEchec // les lenteurs ont tourné à la panne
+      if (i?.gravite === 'mineur') clore(i, s.premierEchec) // les lenteurs ont tourné à la panne
       if (i?.gravite !== 'majeur') ouvrir('majeur', s.premierEchec)
     }
     return
@@ -77,11 +91,14 @@ export function appliquerMesure(donnees, def, mesure) {
 
   jour.ok++
   jour.ms += mesure.ms
+  mois.ok++
+  mois.ms += mesure.ms
   s.echecsDeSuite = 0
   s.premierEchec = null
   const lent = mesure.ms > SEUIL_LENT_MS
   if (lent) {
     jour.lents++
+    mois.lents++
     s.lentsDeSuite++
     if (s.lentsDeSuite === 1) s.premierLent = instant
   } else {
@@ -89,7 +106,7 @@ export function appliquerMesure(donnees, def, mesure) {
     s.premierLent = null
   }
   const i = ouvert()
-  if (i && (i.gravite === 'majeur' || !lent)) i.fin = instant
+  if (i && (i.gravite === 'majeur' || !lent)) clore(i, instant)
   if (lent && !ouvert() && s.lentsDeSuite >= LENTS_AVANT_INCIDENT) ouvrir('mineur', s.premierLent)
 }
 
@@ -297,6 +314,9 @@ export function elaguer(donnees, maintenant) {
   for (const s of Object.values(donnees.services)) if (s.mesures) s.mesures = s.mesures.filter(([t]) => t >= limiteCourbe)
   donnees.incidents = donnees.incidents.filter((i) => i.fin === null || dateParis(Date.parse(i.fin)) >= limite)
   donnees.maintenances = (donnees.maintenances ?? []).filter((m) => dateParis(Date.parse(m.fin)) >= limite)
+  // les comptes du mois : 24 mois
+  const limiteMois = decalerMois(moisParis(maintenant), -24)
+  for (const cle of Object.keys(donnees.mois ?? {})) if (cle < limiteMois) delete donnees.mois[cle]
 }
 
 /** Le statut.json que lit la page : les 90 derniers jours (heure de Paris) des services déjà mesurés, les annonces. */
@@ -336,6 +356,8 @@ export function construireStatut(donnees, services, maintenant) {
         }
       }),
     annonces: maintenances.filter((m) => Date.parse(m.fin) > maintenant).map(({ id, titre, debut, fin, services: ids, message }) => ({ id, titre, debut, fin, services: ids, message })),
+    objectif: OBJECTIF,
+    rapports: construireRapports(donnees, services, maintenant),
   }
 }
 
@@ -375,4 +397,106 @@ export function construireTemps(donnees, services, maintenant) {
         }
       }),
   }
+}
+
+/* ---------- le rapport mensuel ---------- */
+
+/** Le mois (AAAA-MM) d'un instant, à l'heure de Paris. */
+export const moisParis = (ms) => dateParis(ms).slice(0, 7)
+
+/** Décale un mois AAAA-MM. */
+export function decalerMois(cle, n) {
+  const [a, m] = cle.split('-').map(Number)
+  return new Date(Date.UTC(a, m - 1 + n, 1)).toISOString().slice(0, 7)
+}
+
+const NOM_MOIS = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+/** « décembre 2026 ». */
+export const libelleMois = (cle) => NOM_MOIS.format(new Date(`${cle}-15T12:00:00Z`))
+
+/** Les comptes d'un service pour le mois d'un instant (créés au besoin). */
+export function compteMois(donnees, idService, ms) {
+  const mois = ((donnees.mois ??= {})[moisParis(ms)] ??= {})
+  return (mois[idService] ??= { total: 0, ok: 0, lents: 0, ms: 0, incidents: 0, minutesPanne: 0, minutesLenteur: 0 })
+}
+
+/** « 99,98 % » : tronqué, jamais arrondi vers le haut. */
+export function pourcent(v) {
+  if (v >= 100) return '100\u00a0%'
+  return `${(Math.floor(Math.max(0, v) * 100 + 1e-6) / 100).toFixed(2).replace('.', ',')}\u00a0%`
+}
+
+/** La disponibilité d'un service sur un mois (null sans mesure). */
+const disponibiliteMois = (c) => (c?.total ? (c.ok / c.total) * 100 : null)
+
+/** Les mois du tableau de la page, du plus récent au plus ancien (12 au plus), le mois en cours compris. */
+export function construireRapports(donnees, services, maintenant) {
+  const courant = moisParis(maintenant)
+  return Object.keys(donnees.mois ?? {})
+    .sort()
+    .reverse()
+    .slice(0, 12)
+    .map((cle) => ({
+      mois: cle,
+      enCours: cle === courant,
+      services: services
+        .filter((s) => donnees.mois[cle][s.id])
+        .map((s) => {
+          const c = donnees.mois[cle][s.id]
+          const d = disponibiliteMois(c)
+          return { id: s.id, nom: s.nom, disponibilite: d === null ? null : Math.round(d * 1000) / 1000, incidents: c.incidents, minutesPanne: Math.round(c.minutesPanne) }
+        }),
+    }))
+}
+
+/** Le mois dont le rapport est à envoyer : le mois précédent, une seule fois ; null sinon. */
+export function rapportAEnvoyer(donnees, maintenant) {
+  const precedent = decalerMois(moisParis(maintenant), -1)
+  return donnees.mois?.[precedent] && !(donnees.rapportsEnvoyes ?? []).includes(precedent) ? precedent : null
+}
+
+const JOUR_MOIS_PARIS = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: 'numeric', month: 'long' })
+
+/** Le ticket du rapport mensuel : un tableau par service, puis les incidents et les maintenances du mois. */
+export function ticketRapport(donnees, services, mois) {
+  const comptes = donnees.mois?.[mois] ?? {}
+  const lignes = services
+    .filter((s) => comptes[s.id])
+    .map((s) => {
+      const c = comptes[s.id]
+      const d = disponibiliteMois(c)
+      const atteint = d !== null && d >= OBJECTIF
+      return `| ${s.nom} | ${d === null ? '—' : pourcent(d)} | ${d === null ? '—' : atteint ? 'atteint' : '**non atteint**'} | ${c.incidents} | ${c.minutesPanne >= 1 ? dureeTexte(c.minutesPanne) : 'aucune'} | ${c.ok ? `${Math.round(c.ms / c.ok)}\u00a0ms` : '—'} |`
+    })
+  const nom = (id) => services.find((s) => s.id === id)?.nom ?? id
+  const duMois = (debut) => moisParis(Date.parse(debut)) === mois
+  const incidents = donnees.incidents
+    .filter((i) => duMois(i.debut))
+    .sort((a, b) => Date.parse(a.debut) - Date.parse(b.debut))
+    .map((i) => {
+      const message = i.messages?.at(-1)?.texte
+      const duree = i.fin ? `${dureeTexte((Date.parse(i.fin) - Date.parse(i.debut)) / 60_000)} (${heureParis(i.debut)} – ${heureParis(i.fin)})` : `en cours depuis ${heureParis(i.debut)}`
+      return `- ${JOUR_MOIS_PARIS.format(new Date(i.debut))}, ${nom(i.service)} : ${i.gravite === 'majeur' ? 'panne' : 'lenteurs'}, ${duree}.${message ? ` Message : « ${message} »` : ''}`
+    })
+  const maintenances = (donnees.maintenances ?? [])
+    .filter((m) => duMois(m.debut))
+    .map((m) => `- ${JOUR_MOIS_PARIS.format(new Date(m.debut))} (${heureParis(m.debut)} – ${heureParis(m.fin)}) : ${m.titre}${m.services.length ? `, ${m.services.map(nom).join(', ')}` : ''}.`)
+  const corps = [
+    `Disponibilité de **${libelleMois(mois)}** (heure de Paris), mesurée toutes les 5 minutes environ. Objectif : ${String(OBJECTIF).replace('.', ',')} % par service.`,
+    '',
+    '| Service | Disponibilité | Objectif | Incidents | Interruptions | Temps de réponse moyen |',
+    '|---|---|---|---|---|---|',
+    ...lignes,
+    '',
+    '**Incidents du mois**',
+    '',
+    ...(incidents.length ? incidents : ['Aucun incident.']),
+    '',
+    '**Maintenances du mois**',
+    '',
+    ...(maintenances.length ? maintenances : ['Aucune maintenance.']),
+    '',
+    `Le détail jour par jour : ${ADRESSE_PAGE}`,
+  ]
+  return { titre: `Rapport de disponibilité : ${libelleMois(mois)}`, corps: corps.join('\n'), etiquettes: ['rapport'] }
 }
