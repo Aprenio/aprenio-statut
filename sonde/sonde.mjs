@@ -2,8 +2,8 @@
 // mesures (donnees.json, gardé dans la branche « donnees ») et écrit le statut.json que lit la page.
 // Usage : node sonde/sonde.mjs <donnees.json> <statut.json>
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
-import { appliquerMesure, construireStatut, donneesVides, elaguer } from './regles.mjs'
+import { dirname, join } from 'node:path'
+import { appliquerMesure, construireStatut, construireTemps, donneesVides, elaguer } from './regles.mjs'
 import { SERVICES } from './services.mjs'
 
 const [fichierDonnees = 'donnees/donnees.json', fichierStatut = 'site/statut.json'] = process.argv.slice(2)
@@ -76,5 +76,7 @@ await mkdir(dirname(fichierDonnees), { recursive: true })
 await writeFile(fichierDonnees, `${JSON.stringify(donnees, null, 1)}\n`)
 await mkdir(dirname(fichierStatut), { recursive: true })
 await writeFile(fichierStatut, JSON.stringify(construireStatut(donnees, SERVICES, maintenant)))
+// la courbe des temps de réponse, à côté de statut.json
+await writeFile(join(dirname(fichierStatut), 'temps.json'), JSON.stringify(construireTemps(donnees, SERVICES, maintenant)))
 const ouverts = donnees.incidents.filter((i) => i.fin === null)
 console.log(ouverts.length ? `Incidents en cours : ${ouverts.map((i) => i.titre).join(', ')}` : 'Aucun incident en cours.')

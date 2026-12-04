@@ -36,6 +36,14 @@ défaut) : **GitHub leur envoie l'e-mail**. Quand l'incident se termine, la sond
 Pour voir à quoi ressemble une alerte : onglet **Actions** → **Sonde** → **Run workflow** → cocher « Envoyer un
 ticket d'essai ».
 
+## Les temps de réponse
+
+Sous la carte, une petite courbe par service, **à la même échelle** pour les comparer d'un coup d'œil : 24 heures
+(chaque vérification) ou 7 jours (médiane de chaque heure). Au survol, au toucher ou au clavier (flèches) : l'heure et
+le temps mesuré. Les échecs sont en rouge sous la courbe ; le seuil de lenteur (3 s) en pointillés quand l'échelle
+l'atteint. « Voir les valeurs » : le tableau, heure par heure ou jour par jour. La sonde garde chaque mesure 7 jours
+(`temps.json`, publié à côté de `statut.json`).
+
 ## Expliquer un incident
 
 **Répondez à l'e-mail d'alerte** (ou commentez le ticket) : votre réponse s'affiche avec l'incident sur la page,

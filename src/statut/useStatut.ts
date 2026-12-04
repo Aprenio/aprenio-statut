@@ -4,11 +4,10 @@
    retour ; si une mise à jour échoue, les dernières données restent affichées et l'erreur est signalée.
    ===================================================================== */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Chargeur } from './api'
 import { INTERVALLE_MS, type ReponseStatut } from './modele'
 
-export interface Sondage {
-  donnees: ReponseStatut | null
+export interface Sondage<T = ReponseStatut> {
+  donnees: T | null
   /** dernière mise à jour réussie (horodatage en millisecondes) */
   misAJourLe: number | null
   /** message de la dernière erreur ; null après une réussite */
@@ -19,12 +18,13 @@ export interface Sondage {
   actualiser: () => void
 }
 
-type Etat = Omit<Sondage, 'actualiser'>
+type Etat<T> = Omit<Sondage<T>, 'actualiser'>
 
 const messageErreur = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Erreur inconnue.')
 
-export function useStatut(charger: Chargeur, intervalleMs: number = INTERVALLE_MS): Sondage {
-  const [etat, setEtat] = useState<Etat>({ donnees: null, misAJourLe: null, erreur: null, chargement: true })
+/** La relecture automatique, pour statut.json (par défaut) comme pour temps.json. */
+export function useStatut<T = ReponseStatut>(charger: (signal: AbortSignal) => Promise<T>, intervalleMs: number = INTERVALLE_MS): Sondage<T> {
+  const [etat, setEtat] = useState<Etat<T>>({ donnees: null, misAJourLe: null, erreur: null, chargement: true })
   const chargerRef = useRef(charger)
   const actualiserRef = useRef<() => void>(() => {})
 

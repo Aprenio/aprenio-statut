@@ -9,6 +9,7 @@ import {
   appliquerTicketsMaintenance,
   commentaireFermeture,
   construireStatut,
+  construireTemps,
   dateParis,
   donneesVides,
   elaguer,
@@ -249,5 +250,32 @@ describe('les messages de l’équipe', () => {
     assert.deepEqual(d.incidents[0].messages, [{ id: 1, t: iso(T0 + 10 * MIN), texte: 'Panne chez l’hébergeur, retour vers 14 h.' }])
     assert.deepEqual(construireStatut(d, [PLATEFORME], T0 + 10 * MIN).services[0].jours.at(-1).incidents[0].messages, [{ t: iso(T0 + 10 * MIN), texte: 'Panne chez l’hébergeur, retour vers 14 h.' }])
     assert.equal(nettoyerMessage('Bonjour\n> citation'), 'Bonjour')
+  })
+})
+
+describe('la courbe des temps de réponse', () => {
+  it('24 heures : chaque vérification (un échec sans durée) ; 7 jours : une médiane par heure et ses échecs', () => {
+    const s = (t) => Math.round(t / 1000)
+    const d = passer([ok(T0 - 26 * 60 * MIN, 900), ok(T0, 200), ok(T0 + 5 * MIN, 400), ko(T0 + 10 * MIN), ok(T0 + 15 * MIN, 300)])
+    const temps = construireTemps(d, [PLATEFORME, { id: 'base', nom: 'Base de données' }], T0 + 15 * MIN)
+    assert.deepEqual(temps.services.map((x) => x.nom), ['Plateforme'])
+    assert.deepEqual(temps.services[0].jour, [
+      [s(T0), 200],
+      [s(T0 + 5 * MIN), 400],
+      [s(T0 + 10 * MIN), null],
+      [s(T0 + 15 * MIN), 300],
+    ])
+    assert.deepEqual(temps.services[0].semaine, [
+      [s(T0 - 26 * 60 * MIN), 900, 0],
+      [s(T0), 300, 1],
+    ])
+  })
+
+  it('les mesures de plus de 7 jours sont oubliées ; pendant une maintenance, rien n’est gardé', () => {
+    const d = passer([ok(T0 - 8 * 24 * 60 * MIN), ok(T0)])
+    d.maintenances.push({ id: 'm', ticket: 1, titre: 'M', debut: iso(T0 + MIN), fin: iso(T0 + 60 * MIN), services: [], message: '' })
+    passer([ok(T0 + 5 * MIN)], d)
+    elaguer(d, T0 + 5 * MIN)
+    assert.deepEqual(d.services.plateforme.mesures.map(([t]) => t), [Math.round(T0 / 1000)])
   })
 })

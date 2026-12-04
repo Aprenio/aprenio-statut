@@ -12,6 +12,8 @@ export const SEUIL_LENT_MS = 3000
 export const ECHECS_AVANT_PANNE = 2
 export const LENTS_AVANT_INCIDENT = 2
 export const JOURS = 90
+/** Les mesures gardées une à une pour la courbe des temps de réponse : 7 jours. */
+export const JOURS_COURBE = 7
 
 const PARIS = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' })
 
@@ -45,6 +47,8 @@ export function appliquerMesure(donnees, def, mesure) {
   s.dernier = { t: instant, ok: mesure.ok, ms: mesure.ms, detail: mesure.detail }
   // maintenance annoncée : la vérification ne compte pas et n'ouvre pas d'incident
   if (enMaintenance(donnees, def.id, mesure.t)) return
+  // la courbe des temps de réponse : [instant en secondes, durée en ms, 1 réussie | 0 échec]
+  ;(s.mesures ??= []).push([Math.round(mesure.t / 1000), mesure.ms, mesure.ok ? 1 : 0])
   const jour = (s.jours[dateParis(mesure.t)] ??= { total: 0, ok: 0, lents: 0, ms: 0 })
   const ouvert = () => donnees.incidents.find((i) => i.service === def.id && i.fin === null)
   const ouvrir = (gravite, debut) =>
@@ -289,6 +293,8 @@ export function appliquerCommentaires(donnees, commentaires) {
 export function elaguer(donnees, maintenant) {
   const limite = decalerDate(dateParis(maintenant), -JOURS)
   for (const s of Object.values(donnees.services)) for (const date of Object.keys(s.jours)) if (date < limite) delete s.jours[date]
+  const limiteCourbe = Math.round(maintenant / 1000) - JOURS_COURBE * 86_400
+  for (const s of Object.values(donnees.services)) if (s.mesures) s.mesures = s.mesures.filter(([t]) => t >= limiteCourbe)
   donnees.incidents = donnees.incidents.filter((i) => i.fin === null || dateParis(Date.parse(i.fin)) >= limite)
   donnees.maintenances = (donnees.maintenances ?? []).filter((m) => dateParis(Date.parse(m.fin)) >= limite)
 }
@@ -330,5 +336,43 @@ export function construireStatut(donnees, services, maintenant) {
         }
       }),
     annonces: maintenances.filter((m) => Date.parse(m.fin) > maintenant).map(({ id, titre, debut, fin, services: ids, message }) => ({ id, titre, debut, fin, services: ids, message })),
+  }
+}
+
+/* ---------- la courbe des temps de réponse ---------- */
+
+const mediane = (valeurs) => {
+  const v = [...valeurs].sort((a, b) => a - b)
+  const m = v.length >> 1
+  return v.length % 2 ? v[m] : Math.round((v[m - 1] + v[m]) / 2)
+}
+
+/**
+ * Le temps.json de la page : par service, les 24 dernières heures (chaque vérification : [instant en s, ms ou null
+ * pour un échec]) et les 7 derniers jours (une médiane par heure : [heure en s, ms ou null, nombre d'échecs]).
+ */
+export function construireTemps(donnees, services, maintenant) {
+  const depuis = Math.round(maintenant / 1000) - 86_400
+  return {
+    genereLe: donnees.derniere ?? new Date(maintenant).toISOString(),
+    services: services
+      .filter((def) => donnees.services[def.id]?.mesures?.length)
+      .map((def) => {
+        const mesures = donnees.services[def.id].mesures
+        const heures = new Map()
+        for (const [t, ms, ok] of mesures) {
+          const h = Math.floor(t / 3600) * 3600
+          const e = heures.get(h) ?? { ms: [], echecs: 0 }
+          if (ok) e.ms.push(ms)
+          else e.echecs++
+          heures.set(h, e)
+        }
+        return {
+          id: def.id,
+          nom: def.nom,
+          jour: mesures.filter(([t]) => t >= depuis).map(([t, ms, ok]) => [t, ok ? ms : null]),
+          semaine: [...heures.entries()].sort((a, b) => a[0] - b[0]).map(([h, e]) => [h, e.ms.length ? mediane(e.ms) : null, e.echecs]),
+        }
+      }),
   }
 }

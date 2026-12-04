@@ -2,8 +2,10 @@
    démonstration, l'avertissement « données fictives ») et en dessous la façon dont les mesures sont faites. */
 import type { Chargeur } from './statut/api'
 import { PageDeStatut } from './statut/PageDeStatut'
+import type { Temps } from './statut/temps'
+import { TempsDeReponse } from './statut/TempsDeReponse'
 
-export function Page({ charger, demo }: { charger: Chargeur; demo: boolean }) {
+export function Page({ charger, temps, demo }: { charger: Chargeur; temps: (signal: AbortSignal) => Promise<Temps>; demo: boolean }) {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
       {demo ? (
@@ -15,6 +17,7 @@ export function Page({ charger, demo }: { charger: Chargeur; demo: boolean }) {
         <p className="text-sm font-semibold tracking-tight text-doux">Aprenio · École Gustave</p>
       )}
       <PageDeStatut charger={charger} niveauTitre={1} />
+      <TempsDeReponse charger={temps} />
       <p className="max-w-prose text-xs leading-relaxed text-doux">
         {demo
           ? 'L’incident en cours sur l’API se résout de lui-même deux minutes après l’ouverture de la page : la carte se met à jour toute seule, toutes les 30 secondes, sans recharger la page.'

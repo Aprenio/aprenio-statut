@@ -20,6 +20,8 @@
   --info: #0369a1;
   --info-doux: #e6f3fa;
   --ombre-flottante: 0 1px 2px rgb(16 22 35 / 0.06), 0 8px 24px rgb(16 22 35 / 0.1);
+  /* l'aire sous la courbe des temps de réponse : l'accent, très léger (suit le thème) */
+  --courbe-fond: color-mix(in oklab, var(--accent) 14%, transparent);
   --barre-maintenance: #3b82f6;
   --barre-ok: #10b981;
   --barre-mineur: #f59e0b;

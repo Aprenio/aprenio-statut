@@ -7,6 +7,7 @@
    un incident mineur (lenteurs) pour 30 % de la sienne.
    ===================================================================== */
 import type { Chargeur } from './api'
+import { mediane, type PointHeure, type PointMesure, type Temps } from './temps'
 import { NB_JOURS, dateLocale, decalerDate, dureeMinutes, type Annonce, type Gravite, type Incident, type Jour, type ReponseStatut } from './modele'
 
 /** Part de la durée d'un incident mineur comptée comme indisponibilité. */
@@ -146,18 +147,72 @@ function annoncePrevue(aujourdhui: string): Annonce {
   }
 }
 
-/** Remplace GET /api/status pendant la démonstration (avec un petit délai, comme un vrai réseau). */
+/** Une réponse fabriquée, rendue après un petit délai comme par un vrai réseau (annulable). */
+function apresDelai<T>(signal: AbortSignal, delaiMs: number, fabriquer: () => T): Promise<T> {
+  return new Promise((resoudre, rejeter) => {
+    const minuteur = setTimeout(() => resoudre(fabriquer()), delaiMs)
+    signal.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(minuteur)
+        rejeter(new DOMException('Demande annulée', 'AbortError'))
+      },
+      { once: true },
+    )
+  })
+}
+
+/** Remplace GET /api/status pendant la démonstration. */
 export function chargeurDemo(ouverture: number = Date.now(), delaiMs = 400): Chargeur {
-  return (signal) =>
-    new Promise((resoudre, rejeter) => {
-      const minuteur = setTimeout(() => resoudre(genererDemo(Date.now(), ouverture)), delaiMs)
-      signal.addEventListener(
-        'abort',
-        () => {
-          clearTimeout(minuteur)
-          rejeter(new DOMException('Demande annulée', 'AbortError'))
-        },
-        { once: true },
-      )
-    })
+  return (signal) => apresDelai(signal, delaiMs, () => genererDemo(Date.now(), ouverture))
+}
+
+/** Remplace temps.json pendant la démonstration. */
+export function chargeurTempsDemo(ouverture: number = Date.now(), delaiMs = 400): (signal: AbortSignal) => Promise<Temps> {
+  return (signal) => apresDelai(signal, delaiMs, () => genererTempsDemo(Date.now(), ouverture))
+}
+
+/** Un nombre entre 0 et 1, toujours le même pour un instant et une graine (le bruit des mesures fictives). */
+function hasard(t: number, graine: number): number {
+  const x = Math.sin(t * 12.9898 + graine * 78.233) * 43758.5453
+  return x - Math.floor(x)
+}
+
+const TEMPS_DE_BASE: Readonly<Record<string, number>> = { api: 290, web: 170, base: 110 }
+
+/**
+ * Les temps de réponse fictifs : 24 heures (une vérification toutes les 5 minutes) et 7 jours (médiane par heure),
+ * plus lents en journée ; on y voit les lenteurs de l'incident en cours sur l'API et un échec isolé de l'application
+ * à 3 h 10 du matin.
+ */
+export function genererTempsDemo(maintenant: number, ouverture: number = maintenant): Temps {
+  const fin = Math.floor(maintenant / 1000)
+  const aujourdhui = dateLocale(maintenant)
+  const debutLent = Math.max(instantLocal(aujourdhui, '00:01'), ouverture - EN_COURS.avant * MINUTE) / 1000
+  const finLent = (ouverture + EN_COURS.apres * MINUTE) / 1000
+  let echecWeb = instantLocal(aujourdhui, '03:10')
+  if (echecWeb > maintenant) echecWeb -= 86_400_000
+  return {
+    genereLe: new Date(maintenant).toISOString(),
+    services: SERVICES.map((s, graine) => {
+      const valeur = (t: number) => {
+        const h = new Date(t * 1000).getHours()
+        return Math.round(TEMPS_DE_BASE[s.id] * (h >= 8 && h < 18 ? 1.3 : 1) * (0.8 + 0.4 * hasard(t, graine + 1)))
+      }
+      const mesure = (t: number): number | null => {
+        if (s.id === 'web' && Math.abs(t * 1000 - echecWeb) < 150_000) return null
+        if (s.id === 'api' && t >= debutLent && t < finLent) return 3200 + Math.round(900 * hasard(t, 9))
+        return valeur(t)
+      }
+      const jour: PointMesure[] = []
+      for (let t = fin - 86_400 + 300; t <= fin; t += 300) jour.push([t, mesure(t)])
+      const semaine: PointHeure[] = []
+      for (let h = Math.floor(fin / 3600) * 3600 - 7 * 86_400 + 3600; h <= fin; h += 3600) {
+        const dansLHeure = jour.filter(([t]) => t >= h && t < h + 3600)
+        if (!dansLHeure.length) semaine.push([h, valeur(h + 1800), 0])
+        else semaine.push([h, mediane(dansLHeure.flatMap(([, v]) => (v === null ? [] : [v]))), dansLHeure.filter(([, v]) => v === null).length])
+      }
+      return { id: s.id, nom: s.nom, jour, semaine }
+    }),
+  }
 }
