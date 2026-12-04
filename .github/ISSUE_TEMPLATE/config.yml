@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: État des services en direct
+    url: https://statut.aprenio.fr
+    about: La page d'état de la plateforme, de l'appli des apprenants, de la connexion et de la base de données.

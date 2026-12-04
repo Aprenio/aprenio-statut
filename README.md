@@ -36,9 +36,30 @@ défaut) : **GitHub leur envoie l'e-mail**. Quand l'incident se termine, la sond
 Pour voir à quoi ressemble une alerte : onglet **Actions** → **Sonde** → **Run workflow** → cocher « Envoyer un
 ticket d'essai ».
 
+## Expliquer un incident
+
+**Répondez à l'e-mail d'alerte** (ou commentez le ticket) : votre réponse s'affiche avec l'incident sur la page,
+dans l'infobulle du jour et dans l'historique. Seuls les messages de l'équipe (propriétaires, membres et
+collaborateurs du dépôt) s'affichent : le dépôt est public, n'importe qui pourrait écrire.
+
+## Annoncer une maintenance
+
+1. Ouvrez **https://github.com/Aprenio/aprenio-statut/issues/new?template=maintenance.yml** (ou « New issue » →
+   « Maintenance prévue »).
+2. Remplissez le titre, le début et la fin (« 10/12/2026 20:00 », heure de Paris), les services concernés (aucun
+   coché : tous) et le message à afficher.
+3. La page l'affiche dans la minute ; la plateforme et l'appli des apprenants, 48 heures avant (bandeau bleu).
+   Pendant la maintenance, les vérifications des services cochés ne comptent pas et n'envoient pas d'alerte ; le jour
+   s'affiche en bleu. À la fin, le ticket se ferme tout seul (« Maintenance terminée »).
+
+Pour annuler : fermez le ticket. Pour changer une date : modifiez-le (« Edit »). Une date illisible reçoit une
+réponse sur le ticket.
+
 ## Comment ça marche
 
-1. `.github/workflows/sonde.yml` se lance toutes les 5 minutes (GitHub prend parfois quelques minutes de retard).
+1. `.github/workflows/sonde.yml` se lance toutes les 5 minutes (GitHub prend parfois quelques minutes de retard),
+   et aussitôt qu'un ticket ou un commentaire est écrit ; `sonde/annonces.mjs` lit d'abord les maintenances et les
+   messages de l'équipe.
 2. `sonde/sonde.mjs` vérifie les services (`sonde/services.mjs`), applique les règles (`sonde/regles.mjs`) et
    écrit les mesures dans `donnees.json`, gardé dans la branche **donnees** (un seul enregistrement, remplacé à
    chaque passage : l'historique ne grossit pas).

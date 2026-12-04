@@ -55,7 +55,22 @@ describe('la carte', () => {
     expect(ligne('API').textContent).toContain(`99,98${ESP}% de disponibilité`)
     expect(ligne('Base de données').textContent).toContain(`99,96${ESP}% de disponibilité`)
     expect(screen.getByText('Perturbation en cours : API')).toBeTruthy()
-    expect(screen.getByText('Historique des incidents (5)')).toBeTruthy()
+    expect(screen.getByText('Historique des incidents (7)')).toBeTruthy()
+  })
+
+  it('la maintenance prévue sous le résumé ; le message de l’équipe dans l’infobulle ; la maintenance en bleu', async () => {
+    await monter()
+    const annonces = screen.getByRole('list', { name: 'Maintenances annoncées' })
+    expect(annonces.textContent).toContain('Maintenance prévue lundi 7 décembre de 20:00 à 21:00 · Application Web')
+    expect(annonces.textContent).toContain('L’application web sera indisponible pendant une heure.')
+    const base = within(ligne('Base de données')).getAllByRole('button')
+    fireEvent.pointerEnter(base[89 - 43])
+    expect(infobulle()?.textContent).toMatch(/Message de l’équipe \(\d\d:\d\d\) : Redémarrage imprévu chez notre hébergeur/)
+    fireEvent.pointerEnter(base[89 - 20])
+    expect(infobulle()?.textContent).toContain('Mise à jour de la base de données')
+    expect(infobulle()?.textContent).toContain(`Maintenance · 40${ESP}min, de 22:00 à 22:40`)
+    expect(base[89 - 20].className).toContain('bg-barre-maintenance')
+    expect(base[89 - 20].getAttribute('aria-label')).toContain('message de l’équipe : L’application et la base sont indisponibles pendant la mise à jour.')
   })
 
   it('l’infobulle au survol : la date, la disponibilité, les incidents avec leur durée', async () => {

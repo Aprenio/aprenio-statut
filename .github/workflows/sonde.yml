@@ -1,7 +1,7 @@
-# Toutes les 5 minutes (GitHub prend parfois quelques minutes de retard) : vérifier les services, prévenir par un
-# ticket quand un incident commence ou se termine, garder les mesures dans la branche « donnees » (un seul
-# enregistrement, remplacé à chaque passage : l'historique ne grossit pas), puis publier la page (site/) avec son
-# statut.json sur statut.aprenio.fr.
+# Toutes les 5 minutes (GitHub prend parfois quelques minutes de retard), et aussitôt qu'un ticket ou un commentaire
+# est écrit : lire les annonces de l'équipe (maintenances, messages), vérifier les services, prévenir par un ticket
+# quand un incident commence ou se termine, garder les mesures dans la branche « donnees » (un seul enregistrement,
+# remplacé à chaque passage : l'historique ne grossit pas), puis publier la page (site/) avec son statut.json.
 name: Sonde
 
 on:
@@ -16,6 +16,10 @@ on:
   push:
     branches: [main]
     paths: ['site/**', 'sonde/**', '.github/workflows/sonde.yml']
+  issues:
+    types: [opened, edited, closed, reopened]
+  issue_comment:
+    types: [created, edited, deleted]
 
 permissions:
   contents: write
@@ -46,6 +50,11 @@ jobs:
             git worktree add -q --detach donnees HEAD
             git -C donnees rm -rqf .
           fi
+
+      - name: Lire les annonces de l’équipe (maintenances, messages)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node sonde/annonces.mjs donnees/donnees.json
 
       - name: Vérifier les services
         env:

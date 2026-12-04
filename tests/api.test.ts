@@ -55,6 +55,30 @@ describe('la réponse du serveur', () => {
     expect(r.services[0]).toEqual({ id: 'web', nom: 'Application Web', jours: [{ date: '2026-12-04', disponibilite: null, incidents: [] }] })
   })
 
+  it('les maintenances annoncées et les messages de l’équipe se lisent ; un message vide est écarté', () => {
+    const r = lireReponse({
+      genereLe: '2026-12-04T14:00:00Z',
+      services: [
+        {
+          id: 'base',
+          nom: 'Base de données',
+          etat: 'maintenance',
+          jours: [
+            {
+              date: '2026-12-04',
+              disponibilite: 100,
+              incidents: [{ id: 'm', titre: 'Mise à jour', gravite: 'maintenance', debut: '2026-12-04T13:00:00Z', fin: '2026-12-04T15:00:00Z', messages: [{ t: '2026-12-04T13:00:00Z', texte: ' Une heure. ' }, { t: 'hier', texte: 'x' }] }],
+            },
+          ],
+        },
+      ],
+      annonces: [{ id: 'm', titre: 'Mise à jour', debut: '2026-12-04T13:00:00Z', fin: '2026-12-04T15:00:00Z', services: ['base'], message: 'Une heure.' }, { id: 'sans-dates' }],
+    })
+    expect(r.services[0].etat).toBe('maintenance')
+    expect(r.services[0].jours[0].incidents[0].messages).toEqual([{ t: '2026-12-04T13:00:00Z', texte: 'Une heure.' }])
+    expect(r.annonces).toEqual([{ id: 'm', titre: 'Mise à jour', debut: '2026-12-04T13:00:00Z', fin: '2026-12-04T15:00:00Z', services: ['base'], message: 'Une heure.' }])
+  })
+
   it('une réponse inutilisable donne une erreur claire', () => {
     expect(() => lireReponse(null)).toThrow(ErreurStatut)
     expect(() => lireReponse({ services: 'non' })).toThrow('La réponse du serveur ne contient pas la liste des services.')

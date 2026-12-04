@@ -5,11 +5,18 @@
    ===================================================================== */
 
 /** État actuel d'un service (à droite de son nom). */
-export type EtatService = 'operationnel' | 'degrade' | 'panne'
-/** Gravité d'un incident : mineur (lenteurs, erreurs partielles) ou majeur (service interrompu). */
-export type Gravite = 'mineur' | 'majeur'
-/** Couleur de la barre d'un jour : vert, orange, rouge, ou gris quand il n'y a aucune donnée. */
-export type NiveauJour = 'ok' | 'mineur' | 'majeur' | 'inconnu'
+export type EtatService = 'operationnel' | 'degrade' | 'panne' | 'maintenance'
+/** Gravité d'un incident : mineur (lenteurs, erreurs partielles), majeur (service interrompu), ou maintenance annoncée. */
+export type Gravite = 'mineur' | 'majeur' | 'maintenance'
+/** Couleur de la barre d'un jour : vert, orange, rouge, bleu (maintenance), ou gris quand il n'y a aucune donnée. */
+export type NiveauJour = 'ok' | 'mineur' | 'majeur' | 'maintenance' | 'inconnu'
+
+/** Un message de l'équipe : l'explication d'un incident (réponse à l'alerte) ou le message d'une maintenance. */
+export interface MessageEquipe {
+  /** ISO 8601 */
+  t: string
+  texte: string
+}
 
 export interface Incident {
   id: string
@@ -19,6 +26,8 @@ export interface Incident {
   debut: string
   /** fin, ISO 8601 ; null tant que l'incident est en cours */
   fin: string | null
+  /** les messages de l'équipe */
+  messages?: MessageEquipe[]
 }
 
 export interface Jour {
@@ -39,11 +48,26 @@ export interface Service {
   jours: Jour[]
 }
 
+/** Une maintenance annoncée, en cours ou à venir. */
+export interface Annonce {
+  id: string
+  titre: string
+  /** ISO 8601 */
+  debut: string
+  /** ISO 8601 */
+  fin: string
+  /** les services concernés (vide : tous) */
+  services: string[]
+  message: string
+}
+
 /** La réponse de GET /api/status. */
 export interface ReponseStatut {
   /** quand le serveur a calculé ces données, ISO 8601 */
   genereLe: string
   services: Service[]
+  /** les maintenances en cours ou à venir */
+  annonces?: Annonce[]
 }
 
 /** Jours affichés quand la place le permet (de J-89 à aujourd'hui). */
@@ -59,14 +83,16 @@ export const LIBELLE_ETAT: Readonly<Record<EtatService, string>> = {
   operationnel: 'Opérationnel',
   degrade: 'Performance dégradée',
   panne: 'Panne majeure',
+  maintenance: 'Maintenance en cours',
 }
 export const LIBELLE_NIVEAU: Readonly<Record<NiveauJour, string>> = {
   ok: 'Opérationnel',
   mineur: 'Incident mineur',
   majeur: 'Panne majeure',
+  maintenance: 'Maintenance',
   inconnu: 'Aucune donnée',
 }
-export const LIBELLE_GRAVITE: Readonly<Record<Gravite, string>> = { mineur: 'Incident mineur', majeur: 'Panne majeure' }
+export const LIBELLE_GRAVITE: Readonly<Record<Gravite, string>> = { mineur: 'Incident mineur', majeur: 'Panne majeure', maintenance: 'Maintenance' }
 
 /* ---------- dates AAAA-MM-JJ ---------- */
 
@@ -84,10 +110,9 @@ export function decalerDate(date: string, jours: number): string {
 
 /* ---------- calculs ---------- */
 
-/** Couleur d'un jour : l'incident le plus grave ; sans incident, vert, ou gris s'il n'y a aucune donnée. */
+/** Couleur d'un jour : l'incident le plus grave, puis une maintenance ; sinon vert, ou gris s'il n'y a aucune donnée. */
 export function niveauDuJour(jour: Jour): NiveauJour {
-  if (jour.incidents.some((i) => i.gravite === 'majeur')) return 'majeur'
-  if (jour.incidents.length) return 'mineur'
+  for (const g of ['majeur', 'mineur', 'maintenance'] as const) if (jour.incidents.some((i) => i.gravite === g)) return g
   return jour.disponibilite === null ? 'inconnu' : 'ok'
 }
 
@@ -117,10 +142,10 @@ export function etatActuel(service: Service): EtatService {
   if (service.etat) return service.etat
   const enCours = service.jours.flatMap((j) => j.incidents).filter((i) => i.fin === null)
   if (enCours.some((i) => i.gravite === 'majeur')) return 'panne'
-  return enCours.length ? 'degrade' : 'operationnel'
+  return enCours.some((i) => i.gravite === 'mineur') ? 'degrade' : 'operationnel'
 }
 
-const GRAVITE_ETAT: Readonly<Record<EtatService, number>> = { operationnel: 0, degrade: 1, panne: 2 }
+const GRAVITE_ETAT: Readonly<Record<EtatService, number>> = { operationnel: 0, maintenance: 1, degrade: 2, panne: 3 }
 
 /** Le résumé en tête de carte : l'état le plus grave et les services concernés. */
 export function resumeGlobal(services: readonly Service[]): { etat: EtatService; texte: string } {
@@ -132,6 +157,7 @@ export function resumeGlobal(services: readonly Service[]): { etat: EtatService;
     .join(', ')
   if (pire === 'panne') return { etat: pire, texte: `Panne en cours : ${noms}` }
   if (pire === 'degrade') return { etat: pire, texte: `Perturbation en cours : ${noms}` }
+  if (pire === 'maintenance') return { etat: pire, texte: `Maintenance en cours : ${noms}` }
   return { etat: pire, texte: services.length > 1 ? 'Tous les services sont opérationnels' : 'Le service est opérationnel' }
 }
 
@@ -204,6 +230,14 @@ export function formatHeure(instant: string | number): string {
   return HEURE.format(new Date(instant))
 }
 
+const JOUR_SEMAINE = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+
+/** « jeudi 10 décembre de 20:00 à 21:00 », ou « du jeudi 10 décembre 23:00 au vendredi 11 décembre 01:00 ». */
+export function formatPeriode(debut: string, fin: string): string {
+  const [jd, jf] = [JOUR_SEMAINE.format(new Date(debut)), JOUR_SEMAINE.format(new Date(fin))]
+  return jd === jf ? `${jd} de ${formatHeure(debut)} à ${formatHeure(fin)}` : `du ${jd} ${formatHeure(debut)} au ${jf} ${formatHeure(fin)}`
+}
+
 /** « Panne majeure · 47 min, de 02:17 à 03:04 » ou « Incident mineur · en cours depuis 23 min ». */
 export function detailIncident(incident: Incident, maintenant: number): string {
   const duree = formatDuree(dureeMinutes(incident, maintenant))
@@ -219,7 +253,12 @@ export function descriptionJour(jour: Jour, maintenant: number): string {
   const dispo = jour.disponibilite === null ? 'disponibilité inconnue' : `disponibilité ${formatPourcentage(jour.disponibilite)}`
   if (!jour.incidents.length) return `${date} : ${dispo}, aucun incident signalé.`
   const nombre = jour.incidents.length > 1 ? `${jour.incidents.length} incidents` : '1 incident'
-  const liste = jour.incidents.map((i) => `${i.titre} (${detailIncident(i, maintenant)})`).join(' ; ')
+  const liste = jour.incidents
+    .map((i) => {
+      const message = i.messages?.at(-1)?.texte
+      return `${i.titre} (${detailIncident(i, maintenant)}${message ? ` ; message de l’équipe : ${message}` : ''})`
+    })
+    .join(' ; ')
   return `${date} : ${dispo}. ${nombre} : ${liste}.`
 }
 

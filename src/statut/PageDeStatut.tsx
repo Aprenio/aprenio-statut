@@ -28,13 +28,17 @@ import {
   fenetreDeJours,
   formatDateCourte,
   formatDateLongue,
+  formatHeure,
+  formatPeriode,
   formatPourcentage,
   historiqueIncidents,
   nbJoursPourLargeur,
   niveauDuJour,
   resumeGlobal,
+  type Annonce,
   type EtatService,
   type Gravite,
+  type Incident,
   type Jour,
   type NiveauJour,
   type ReponseStatut,
@@ -42,9 +46,9 @@ import {
 } from './modele'
 import { useStatut } from './useStatut'
 
-const BARRE: Readonly<Record<NiveauJour, string>> = { ok: 'bg-barre-ok', mineur: 'bg-barre-mineur', majeur: 'bg-barre-majeur', inconnu: 'bg-barre-vide' }
-const TEXTE_ETAT: Readonly<Record<EtatService, string>> = { operationnel: 'text-ok', degrade: 'text-alerte', panne: 'text-danger' }
-const FOND_ETAT: Readonly<Record<EtatService, string>> = { operationnel: 'bg-ok-doux', degrade: 'bg-alerte-doux', panne: 'bg-danger-doux' }
+const BARRE: Readonly<Record<NiveauJour, string>> = { ok: 'bg-barre-ok', mineur: 'bg-barre-mineur', majeur: 'bg-barre-majeur', maintenance: 'bg-barre-maintenance', inconnu: 'bg-barre-vide' }
+const TEXTE_ETAT: Readonly<Record<EtatService, string>> = { operationnel: 'text-ok', degrade: 'text-alerte', panne: 'text-danger', maintenance: 'text-info' }
+const FOND_ETAT: Readonly<Record<EtatService, string>> = { operationnel: 'bg-ok-doux', degrade: 'bg-alerte-doux', panne: 'bg-danger-doux', maintenance: 'bg-info-doux' }
 const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
 
 export interface PropsPageDeStatut {
@@ -76,6 +80,7 @@ export function PageDeStatut({ charger, titre = 'État des services', niveauTitr
       {donnees ? (
         <>
           <Resume services={donnees.services} />
+          <Annonces annonces={donnees.annonces ?? []} services={donnees.services} />
           <ul aria-label="Services" className="mt-2 divide-y divide-bord">
             {donnees.services.map((s) => (
               <LigneService key={s.id} service={s} maintenant={maintenant} niveauTitre={niveauTitre} />
@@ -263,6 +268,7 @@ function Infobulle({ jour, index, total, zone, maintenant }: { jour: Jour; index
               <div className="min-w-0">
                 <p className="leading-snug font-medium">{i.titre}</p>
                 <p className="text-xs text-doux">{detailIncident(i, maintenant)}</p>
+                <Messages incident={i} resume />
               </div>
             </li>
           ))}
@@ -343,10 +349,51 @@ function Resume({ services }: { services: readonly Service[] }) {
   )
 }
 
+/** Les maintenances en cours ou prévues, sous le résumé : la période, les services, le message de l'équipe. */
+function Annonces({ annonces, services }: { annonces: readonly Annonce[]; services: readonly Service[] }) {
+  if (!annonces.length) return null
+  return (
+    <ul aria-label="Maintenances annoncées" className="mx-4 mt-2 flex flex-col gap-2 sm:mx-6">
+      {annonces.map((a) => {
+        const noms = a.services.map((id) => services.find((s) => s.id === id)?.nom).filter(Boolean)
+        const enCours = Date.parse(a.debut) <= Date.now()
+        return (
+          <li key={a.id} className="flex gap-2 rounded-lg bg-info-doux px-3 py-2.5 text-sm">
+            <IconeEtat etat="maintenance" className="mt-0.5 text-info" />
+            <div className="min-w-0">
+              <p className="font-medium">
+                {enCours ? `Maintenance en cours jusqu’à ${formatHeure(a.fin)}` : `Maintenance prévue ${formatPeriode(a.debut, a.fin)}`}
+                {noms.length ? <span className="font-normal text-doux"> · {noms.join(', ')}</span> : null}
+              </p>
+              <p className="text-doux">{a.message || a.titre}</p>
+            </div>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/** Les messages de l'équipe sur un incident (dans l'infobulle : le dernier, sur trois lignes au plus). */
+function Messages({ incident, resume = false }: { incident: Incident; resume?: boolean }) {
+  const messages = incident.messages ?? []
+  if (!messages.length) return null
+  return (
+    <>
+      {(resume ? messages.slice(-1) : messages).map((m) => (
+        <p key={`${m.t}-${m.texte.slice(0, 12)}`} className={`mt-1 text-xs leading-snug ${resume ? 'line-clamp-3' : ''}`}>
+          <span className="font-medium">{incident.gravite === 'maintenance' ? 'Message' : 'Message de l’équipe'}</span>
+          {incident.gravite === 'maintenance' ? null : <span className="text-doux"> ({formatHeure(m.t)})</span>} : {m.texte}
+        </p>
+      ))}
+    </>
+  )
+}
+
 function Legende() {
   return (
     <ul aria-label="Légende des barres" className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-doux">
-      {(['ok', 'mineur', 'majeur', 'inconnu'] as const).map((n) => (
+      {(['ok', 'mineur', 'majeur', 'maintenance', 'inconnu'] as const).map((n) => (
         <li key={n} className="flex items-center gap-1.5">
           <span aria-hidden="true" className={`size-2.5 rounded-[2px] ${BARRE[n]}`} />
           {LIBELLE_NIVEAU[n]}
@@ -376,6 +423,7 @@ function Historique({ services, maintenant }: { services: readonly Service[]; ma
                 <p className="text-xs text-doux">
                   {service} · <time dateTime={date}>{formatDateCourte(date)}</time> · {detailIncident(incident, maintenant)}
                 </p>
+                <Messages incident={incident} />
               </div>
             </li>
           ))}
@@ -457,6 +505,12 @@ function IconeEtat({ etat, className }: { etat: EtatService; className?: string 
         <path d="m8.5 12 2.5 2.5 4.5-5" />
       </Icone>
     )
+  if (etat === 'maintenance')
+    return (
+      <Icone className={className}>
+        <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
+      </Icone>
+    )
   if (etat === 'degrade')
     return (
       <Icone className={className}>
@@ -474,6 +528,13 @@ function IconeEtat({ etat, className }: { etat: EtatService; className?: string 
   )
 }
 
+const ICONE_GRAVITE: Readonly<Record<Gravite, { etat: EtatService; couleur: string }>> = {
+  majeur: { etat: 'panne', couleur: 'text-danger' },
+  mineur: { etat: 'degrade', couleur: 'text-alerte' },
+  maintenance: { etat: 'maintenance', couleur: 'text-info' },
+}
+
 function IconeGravite({ gravite, className = '' }: { gravite: Gravite; className?: string }) {
-  return <IconeEtat etat={gravite === 'majeur' ? 'panne' : 'degrade'} className={`${gravite === 'majeur' ? 'text-danger' : 'text-alerte'} ${className}`} />
+  const { etat, couleur } = ICONE_GRAVITE[gravite]
+  return <IconeEtat etat={etat} className={`${couleur} ${className}`} />
 }

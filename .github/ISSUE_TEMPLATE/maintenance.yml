@@ -1,0 +1,41 @@
+name: Maintenance prévue
+description: Annoncer une maintenance sur statut.aprenio.fr, puis dans la plateforme et l'appli des apprenants 48 heures avant.
+title: 'Maintenance : '
+labels: [maintenance]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        La maintenance s'affiche sur **statut.aprenio.fr** dans les minutes qui suivent, puis dans la plateforme et l'appli des apprenants **48 heures avant**. Pendant la maintenance, les services cochés ne déclenchent pas d'alerte. Pour l'annuler : fermez ce ticket ; pour changer une date : modifiez-le (« Edit »).
+  - type: input
+    id: debut
+    attributes:
+      label: Début
+      description: Date et heure de Paris.
+      placeholder: 10/12/2026 20:00
+    validations:
+      required: true
+  - type: input
+    id: fin
+    attributes:
+      label: Fin
+      description: Date et heure de Paris.
+      placeholder: 10/12/2026 21:00
+    validations:
+      required: true
+  - type: checkboxes
+    id: services
+    attributes:
+      label: Services concernés
+      description: Aucun coché = tous les services.
+      options:
+        - label: Plateforme
+        - label: Appli des apprenants
+        - label: Connexion
+        - label: Base de données
+  - type: textarea
+    id: message
+    attributes:
+      label: Message affiché
+      description: Ce que liront l'équipe et les apprenants, en une ou deux phrases.
+      placeholder: Mise à jour de la plateforme, indisponible pendant une heure.

@@ -2,7 +2,7 @@
    ÉTAT DES SERVICES — le branchement sur le serveur : GET /api/status. La réponse est vérifiée et remise en forme
    ici, et seulement ici : pour un serveur qui répond sous une autre forme, on n'adapte que `lireReponse`.
    ===================================================================== */
-import type { EtatService, Gravite, Incident, Jour, ReponseStatut, Service } from './modele'
+import type { Annonce, EtatService, Gravite, Incident, Jour, MessageEquipe, ReponseStatut, Service } from './modele'
 
 /** Ce qui fournit les données : reçoit un signal d'annulation, rend une réponse vérifiée. */
 export type Chargeur = (signal: AbortSignal) => Promise<ReponseStatut>
@@ -38,8 +38,8 @@ export function chargeurApi(url: string | (() => string) = '/api/status', init: 
   }
 }
 
-const ETATS: readonly unknown[] = ['operationnel', 'degrade', 'panne']
-const GRAVITES: readonly unknown[] = ['mineur', 'majeur']
+const ETATS: readonly unknown[] = ['operationnel', 'degrade', 'panne', 'maintenance']
+const GRAVITES: readonly unknown[] = ['mineur', 'majeur', 'maintenance']
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 
 const objet = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -51,7 +51,13 @@ function lireIncident(v: unknown): Incident | null {
   const { id, titre, gravite, debut } = v
   const fin = v.fin === null || v.fin === undefined ? null : instant(v.fin) ? v.fin : undefined
   if (!texte(id) || !texte(titre) || !GRAVITES.includes(gravite) || !instant(debut) || fin === undefined) return null
-  return { id, titre, gravite: gravite as Gravite, debut, fin }
+  const messages = Array.isArray(v.messages) ? v.messages.flatMap((m): MessageEquipe[] => (objet(m) && instant(m.t) && texte(m.texte) ? [{ t: m.t, texte: m.texte.trim() }] : [])) : []
+  return { id, titre, gravite: gravite as Gravite, debut, fin, ...(messages.length ? { messages } : {}) }
+}
+
+function lireAnnonce(v: unknown): Annonce | null {
+  if (!objet(v) || !texte(v.id) || !texte(v.titre) || !instant(v.debut) || !instant(v.fin)) return null
+  return { id: v.id, titre: v.titre, debut: v.debut, fin: v.fin, services: Array.isArray(v.services) ? v.services.filter(texte) : [], message: typeof v.message === 'string' ? v.message.trim() : '' }
 }
 
 function lireJour(v: unknown): Jour | null {
@@ -81,5 +87,6 @@ export function lireReponse(brut: unknown): ReponseStatut {
   if (!objet(brut) || !Array.isArray(brut.services)) throw new ErreurStatut('La réponse du serveur ne contient pas la liste des services.')
   const services = brut.services.map(lireService).filter((s): s is Service => s !== null)
   if (!services.length) throw new ErreurStatut('Aucun service lisible dans la réponse du serveur.')
-  return { genereLe: instant(brut.genereLe) ? brut.genereLe : new Date().toISOString(), services }
+  const annonces = Array.isArray(brut.annonces) ? brut.annonces.map(lireAnnonce).filter((a): a is Annonce => a !== null) : []
+  return { genereLe: instant(brut.genereLe) ? brut.genereLe : new Date().toISOString(), services, ...(annonces.length ? { annonces } : {}) }
 }

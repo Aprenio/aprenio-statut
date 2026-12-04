@@ -39,6 +39,8 @@ describe('la couleur d’un jour', () => {
     expect(niveauDuJour(jour('2026-12-03', null))).toBe('inconnu')
     expect(niveauDuJour(jour('2026-12-03', 99.5, [incident('mineur')]))).toBe('mineur')
     expect(niveauDuJour(jour('2026-12-03', 96.7, [incident('mineur'), incident('majeur')]))).toBe('majeur')
+    expect(niveauDuJour(jour('2026-12-03', 100, [incident('maintenance')]))).toBe('maintenance')
+    expect(niveauDuJour(jour('2026-12-03', 99, [incident('maintenance'), incident('mineur')]))).toBe('mineur')
   })
 })
 
@@ -79,6 +81,8 @@ describe('l’état actuel et le résumé', () => {
     expect(resumeGlobal([ok]).texte).toBe('Le service est opérationnel')
     expect(resumeGlobal([ok, service('API', [], 'degrade')])).toEqual({ etat: 'degrade', texte: 'Perturbation en cours : API' })
     expect(resumeGlobal([service('API', [], 'degrade'), service('Web', [], 'panne')])).toEqual({ etat: 'panne', texte: 'Panne en cours : Web' })
+    expect(resumeGlobal([ok, service('Web', [], 'maintenance')])).toEqual({ etat: 'maintenance', texte: 'Maintenance en cours : Web' })
+    expect(resumeGlobal([service('Web', [], 'maintenance'), service('API', [], 'degrade')]).etat).toBe('degrade')
   })
 
   it('l’historique : du plus récent au plus ancien, un incident sur deux jours une seule fois', () => {

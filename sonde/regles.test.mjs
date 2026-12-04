@@ -2,7 +2,23 @@
 // statut.json, oubli des mesures de plus de 90 jours. Lancer : node --test sonde/regles.test.mjs
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { alertesAEnvoyer, appliquerMesure, commentaireFermeture, construireStatut, dateParis, donneesVides, elaguer, JOURS, ticketOuverture } from './regles.mjs'
+import {
+  alertesAEnvoyer,
+  appliquerCommentaires,
+  appliquerMesure,
+  appliquerTicketsMaintenance,
+  commentaireFermeture,
+  construireStatut,
+  dateParis,
+  donneesVides,
+  elaguer,
+  instantParis,
+  JOURS,
+  lireFormulaire,
+  maintenanceDuTicket,
+  nettoyerMessage,
+  ticketOuverture,
+} from './regles.mjs'
 
 const PLATEFORME = { id: 'plateforme', nom: 'Plateforme' }
 const MIN = 60_000
@@ -67,14 +83,14 @@ describe('les alertes', () => {
       ['Plateforme inaccessible'],
     )
     d.incidents[0].ticket = 12
-    assert.deepEqual(alertesAEnvoyer(d), { ouvrir: [], fermer: [] })
+    assert.deepEqual(alertesAEnvoyer(d), { ouvrir: [], fermer: [], maintenancesFinies: [] })
     d = passer([ok(T0 + 15 * MIN)], d)
     assert.deepEqual(
       alertesAEnvoyer(d).fermer.map((i) => i.ticket),
       [12],
     )
     d.incidents[0].ticketFerme = true
-    assert.deepEqual(alertesAEnvoyer(d), { ouvrir: [], fermer: [] })
+    assert.deepEqual(alertesAEnvoyer(d), { ouvrir: [], fermer: [], maintenancesFinies: [] })
   })
 
   it('les textes d’une panne, à l’heure de Paris', () => {
@@ -134,5 +150,104 @@ describe('le statut.json', () => {
     elaguer(d, T0)
     assert.deepEqual(Object.keys(d.services.plateforme.jours), ['2026-12-04'])
     assert.equal(d.incidents.length, 0)
+  })
+})
+
+const SERVICES_ESSAI = [PLATEFORME, { id: 'base', nom: 'Base de données' }]
+const FORMULAIRE = (debut, fin, coches = ['Base de données'], message = 'Mise à jour : une heure sans la plateforme.') =>
+  [
+    '### Début', '', debut, '', '### Fin', '', fin, '', '### Services concernés', '',
+    ...['Plateforme', 'Appli des apprenants', 'Connexion', 'Base de données'].map((n) => `- [${coches.includes(n) ? 'X' : ' '}] ${n}`),
+    '', '### Message affiché', '', message || '_No response_',
+  ].join('\n')
+const ticket = (numero, corps, plus = {}) => ({ number: numero, title: 'Maintenance : Mise à jour de la base', body: corps, state: 'open', author_association: 'OWNER', user: { type: 'User' }, ...plus })
+
+describe('les maintenances annoncées', () => {
+  it('les dates à l’heure de Paris, en hiver comme en été', () => {
+    assert.equal(iso(instantParis('10/12/2026 20:00')), '2026-12-10T19:00:00.000Z')
+    assert.equal(iso(instantParis('10/07/2026 20h30')), '2026-07-10T18:30:00.000Z')
+    assert.equal(iso(instantParis('10/12 à 8h', 2026)), '2026-12-10T07:00:00.000Z')
+    assert.equal(instantParis('demain 20h', 2026), null)
+    assert.equal(instantParis('31/02/2026 20:00'), null)
+  })
+
+  it('le formulaire se lit : une maintenance de la base, une heure', () => {
+    assert.deepEqual(lireFormulaire(FORMULAIRE('10/12/2026 20:00', '10/12/2026 21:00')), {
+      debut: '10/12/2026 20:00',
+      fin: '10/12/2026 21:00',
+      services: ['Base de données'],
+      message: 'Mise à jour : une heure sans la plateforme.',
+    })
+    assert.deepEqual(maintenanceDuTicket(ticket(7, FORMULAIRE('10/12/2026 20:00', '10/12/2026 21:00')), SERVICES_ESSAI, T0).maintenance, {
+      id: 'maintenance-7',
+      ticket: 7,
+      titre: 'Mise à jour de la base',
+      debut: '2026-12-10T19:00:00.000Z',
+      fin: '2026-12-10T20:00:00.000Z',
+      services: ['base'],
+      message: 'Mise à jour : une heure sans la plateforme.',
+    })
+    assert.match(maintenanceDuTicket(ticket(7, FORMULAIRE('10/12/2026 21:00', '10/12/2026 20:00')), SERVICES_ESSAI, T0).erreur, /après son début/)
+  })
+
+  it('un formulaire illisible reçoit une réponse, une seule fois ; le ticket d’un inconnu n’est pas lu', () => {
+    const d = donneesVides()
+    const mauvais = ticket(8, FORMULAIRE('jeudi soir', '10/12/2026 21:00'))
+    const signales = appliquerTicketsMaintenance(d, [mauvais], SERVICES_ESSAI, T0)
+    assert.deepEqual(signales.map((x) => x.numero), [8])
+    assert.match(signales[0].texte, /Je n’ai pas compris le début de la maintenance \(« jeudi soir »\) : écrivez-la ainsi : 10\/12\/2026 20:00/)
+    d.ticketsSignales.push(8)
+    assert.equal(appliquerTicketsMaintenance(d, [mauvais], SERVICES_ESSAI, T0).length, 0)
+    appliquerTicketsMaintenance(d, [ticket(9, FORMULAIRE('10/12/2026 20:00', '10/12/2026 21:00'), { author_association: 'NONE' })], SERVICES_ESSAI, T0)
+    assert.equal(d.maintenances.length, 0)
+  })
+
+  it('pendant la maintenance, les vérifications ne comptent pas et n’ouvrent pas d’incident ; la page la montre', () => {
+    const debut = T0 + 60 * MIN
+    const d = donneesVides()
+    d.maintenances.push({ id: 'maintenance-7', ticket: 7, titre: 'Mise à jour', debut: iso(debut), fin: iso(debut + 60 * MIN), services: ['plateforme'], message: 'Une heure.' })
+    passer([ok(T0), ko(debut + 5 * MIN), ko(debut + 10 * MIN), ko(debut + 15 * MIN), ok(debut + 65 * MIN)], d)
+    assert.equal(d.incidents.length, 0)
+    assert.deepEqual(d.services.plateforme.jours['2026-12-04'], { total: 2, ok: 2, lents: 0, ms: 400 })
+    const statut = construireStatut(d, [PLATEFORME], debut + 10 * MIN)
+    assert.equal(statut.services[0].etat, 'maintenance')
+    assert.deepEqual(
+      statut.services[0].jours.at(-1).incidents.map((i) => [i.gravite, i.titre, i.messages?.[0]?.texte]),
+      [['maintenance', 'Mise à jour', 'Une heure.']],
+    )
+    assert.deepEqual(statut.annonces.map((a) => [a.id, a.services]), [['maintenance-7', ['plateforme']]])
+  })
+
+  it('fermer le ticket avant le début annule la maintenance ; une maintenance finie a son ticket à fermer', () => {
+    const d = donneesVides()
+    appliquerTicketsMaintenance(d, [ticket(7, FORMULAIRE('10/12/2026 20:00', '10/12/2026 21:00'))], SERVICES_ESSAI, T0)
+    assert.equal(d.maintenances.length, 1)
+    appliquerTicketsMaintenance(d, [ticket(7, '', { state: 'closed', closed_at: iso(T0 + MIN) })], SERVICES_ESSAI, T0 + MIN)
+    assert.equal(d.maintenances.length, 0)
+    d.maintenances.push({ id: 'maintenance-9', ticket: 9, titre: 'Mise à jour', debut: iso(T0), fin: iso(T0 + 60 * MIN), services: [], message: '' })
+    assert.equal(alertesAEnvoyer(d, T0 + 30 * MIN).maintenancesFinies.length, 0)
+    assert.deepEqual(alertesAEnvoyer(d, T0 + 61 * MIN).maintenancesFinies.map((m) => m.ticket), [9])
+  })
+})
+
+describe('les messages de l’équipe', () => {
+  it('une réponse à l’e-mail d’alerte s’affiche avec l’incident, sans la citation ; ni un inconnu ni un robot', () => {
+    const d = passer([ko(T0), ko(T0 + 5 * MIN)])
+    d.incidents[0].ticket = 12
+    appliquerCommentaires(d, [
+      {
+        id: 1,
+        issue_url: 'https://api.github.com/repos/Aprenio/aprenio-statut/issues/12',
+        created_at: iso(T0 + 10 * MIN),
+        author_association: 'OWNER',
+        user: { type: 'User' },
+        body: 'Panne chez l’hébergeur,\nretour vers 14 h.\n\nLe ven. 4 déc. 2026 à 10:05, Sonde a écrit :\n> Plateforme inaccessible',
+      },
+      { id: 2, issue_url: '…/issues/12', created_at: iso(T0), author_association: 'NONE', user: { type: 'User' }, body: 'Publicité' },
+      { id: 3, issue_url: '…/issues/12', created_at: iso(T0), author_association: 'MEMBER', user: { type: 'Bot' }, body: 'Rétabli' },
+    ])
+    assert.deepEqual(d.incidents[0].messages, [{ id: 1, t: iso(T0 + 10 * MIN), texte: 'Panne chez l’hébergeur, retour vers 14 h.' }])
+    assert.deepEqual(construireStatut(d, [PLATEFORME], T0 + 10 * MIN).services[0].jours.at(-1).incidents[0].messages, [{ t: iso(T0 + 10 * MIN), texte: 'Panne chez l’hébergeur, retour vers 14 h.' }])
+    assert.equal(nettoyerMessage('Bonjour\n> citation'), 'Bonjour')
   })
 })
