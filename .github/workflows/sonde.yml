@@ -1,0 +1,62 @@
+# Toutes les 5 minutes (GitHub prend parfois quelques minutes de retard) : vérifier les services, garder les mesures
+# dans la branche « donnees » (un seul enregistrement, remplacé à chaque passage : l'historique ne grossit pas), puis
+# publier la page (site/) avec son statut.json sur statut.aprenio.fr.
+name: Sonde
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['site/**', 'sonde/**', '.github/workflows/sonde.yml']
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: sonde
+  cancel-in-progress: false
+
+jobs:
+  sonde:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment:
+      name: github-pages
+      url: ${{ steps.publication.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Reprendre les mesures précédentes
+        run: |
+          if git fetch -q --depth=1 origin donnees; then
+            git worktree add -q --detach donnees FETCH_HEAD
+          else
+            echo "Premier passage : pas encore de mesures."
+            git worktree add -q --detach donnees HEAD
+            git -C donnees rm -rqf .
+          fi
+
+      - name: Vérifier les services
+        env:
+          SUPABASE_CLE_PUBLIQUE: ${{ secrets.SUPABASE_CLE_PUBLIQUE }}
+        run: node sonde/sonde.mjs donnees/donnees.json site/statut.json
+
+      - name: Garder les mesures
+        working-directory: donnees
+        run: |
+          git checkout -q --orphan "mesures-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git add -A
+          git -c user.name="Sonde Aprenio" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "Mesures du $(date -u +%Y-%m-%dT%H:%MZ)"
+          git push -qf origin HEAD:refs/heads/donnees
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: publication
+        uses: actions/deploy-pages@v4

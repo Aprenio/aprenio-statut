@@ -1,0 +1,61 @@
+# État des services Aprenio
+
+La page **statut.aprenio.fr** montre, pour chaque service, son état actuel et sa disponibilité jour par jour sur
+90 jours. Elle s'alimente toute seule : une sonde vérifie les services toutes les 5 minutes environ.
+
+Démonstration avec des données fictives : **statut.aprenio.fr/?demo**
+
+## Ce qui est vérifié
+
+| Service | Vérification |
+|---|---|
+| Plateforme | https://aprenio.fr/ répond et c'est bien la plateforme |
+| Appli des apprenants | https://apprenants.aprenio.fr/ répond et c'est bien l'appli |
+| Connexion | le service de connexion de Supabase répond |
+| Base de données | la base répond (fonction `public.sonde_base()`, migration 100 de la plateforme : elle rend l'heure du serveur et ne lit aucune table) |
+
+La connexion et la base de données se vérifient avec la clé **publique** de Supabase, rangée dans le secret
+`SUPABASE_CLE_PUBLIQUE` du dépôt. Sans ce secret, ces deux services ne sont pas vérifiés et n'apparaissent pas.
+
+## Les règles
+
+- Un échec est revérifié 5 secondes plus tard : un raté passager ne compte pas.
+- **Panne majeure** : deux échecs de suite (pas de réponse en 10 secondes, une erreur, ou une page inattendue).
+  Elle commence au premier échec et se termine toute seule à la première réponse.
+- **Incident mineur** : deux réponses lentes de suite (plus de 3 secondes). Il se termine à la première réponse rapide.
+- **Disponibilité d'un jour** : la part des vérifications réussies (jours comptés à l'heure de Paris).
+- Un jour **gris** n'a pas de mesure : au début, la rangée se remplit jour après jour.
+
+## Comment ça marche
+
+1. `.github/workflows/sonde.yml` se lance toutes les 5 minutes (GitHub prend parfois quelques minutes de retard).
+2. `sonde/sonde.mjs` vérifie les services (`sonde/services.mjs`), applique les règles (`sonde/regles.mjs`) et
+   écrit les mesures dans `donnees.json`, gardé dans la branche **donnees** (un seul enregistrement, remplacé à
+   chaque passage : l'historique ne grossit pas).
+3. La page (`site/`) est publiée avec son `statut.json`. Ouverte dans un navigateur, elle relit `statut.json`
+   toutes les 30 secondes sans recharger la page.
+
+La page ne dépend pas de Supabase : si la base tombe, la page reste visible et le dit.
+
+## Modifier
+
+- **Ajouter ou retirer un service** : `sonde/services.mjs`.
+- **Changer la page** : les fichiers de `src/`, puis `npm run build` (vérifie les types et met à jour `site/`).
+- **Essais** : `npm test` (la page et les règles de la sonde ; relancés par GitHub à chaque modification).
+- **Voir la page en local** : `npm install`, puis `npm run dev` et http://localhost:5188/?demo
+- **Une sonde en local** : `npm run sonde` (écrit `donnees/donnees.json` et `site/statut.json`, qui ne sont pas enregistrés).
+
+## Les fichiers
+
+| Fichier | Rôle |
+|---|---|
+| `src/statut/PageDeStatut.tsx` | la carte (services, barres, infobulle, pied, résumé, légende, historique) |
+| `src/statut/useStatut.ts` | la relecture toutes les 30 secondes |
+| `src/statut/api.ts` | la lecture de `statut.json` : vérification et remise en forme |
+| `src/statut/modele.ts` | la forme des données, les calculs, les formats français |
+| `src/statut/donneesDemo.ts` | les données fictives de la démonstration |
+| `src/index.css` | les couleurs (jetons de la plateforme Aprenio), clair et sombre |
+| `sonde/` | la sonde et ses règles, avec leurs essais |
+
+Le moteur de construction est fixé à la version 4.68.4 (`overrides` dans `package.json`), celle de la plateforme :
+Windows bloque la version 4.70.0, trop récente.

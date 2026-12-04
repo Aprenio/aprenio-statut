@@ -1,0 +1,35 @@
+{
+  "name": "aprenio-statut",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "État des services Aprenio : une sonde vérifie les services toutes les 5 minutes, la page montre leur disponibilité jour par jour sur 90 jours (React + TypeScript + Tailwind CSS).",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run && node --test sonde/regles.test.mjs",
+    "sonde": "node sonde/sonde.mjs donnees/donnees.json site/statut.json",
+    "apercu": "vite build && node scripts/apercu.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/dom": "^10.4.0",
+    "@testing-library/react": "^16.3.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "jsdom": "^26.1.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.8",
+    "vitest": "^3.2.7"
+  },
+  "overrides": {
+    "rollup": "4.68.4"
+  }
+}
