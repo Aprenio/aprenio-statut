@@ -9,6 +9,18 @@ import { SERVICES } from './services.mjs'
 const [fichierDonnees = 'donnees/donnees.json', fichierStatut = 'site/statut.json'] = process.argv.slice(2)
 const cle = process.env.SUPABASE_CLE_PUBLIQUE?.trim() || null
 const DELAI_MS = 10_000
+/** Les causes d'échec réseau, en clair (elles apparaissent dans les tickets d'alerte). */
+const CAUSES = {
+  ENOTFOUND: 'adresse introuvable',
+  EAI_AGAIN: 'adresse introuvable',
+  ECONNREFUSED: 'connexion refusée',
+  ECONNRESET: 'connexion coupée',
+  ETIMEDOUT: 'délai dépassé',
+  UND_ERR_CONNECT_TIMEOUT: 'délai de connexion dépassé',
+  UND_ERR_SOCKET: 'connexion coupée',
+  CERT_HAS_EXPIRED: 'certificat expiré',
+  ERR_TLS_CERT_ALTNAME_INVALID: 'certificat invalide',
+}
 
 /** Une vérification : une réponse arrive à temps, sans erreur, avec le repère attendu. */
 async function verifier(def) {
@@ -26,7 +38,8 @@ async function verifier(def) {
     if (def.contient && !texte.includes(def.contient)) return { ok: false, ms: duree(), detail: 'page inattendue' }
     return { ok: true, ms: duree(), detail: `réponse ${reponse.status}` }
   } catch (e) {
-    const detail = e?.name === 'TimeoutError' ? `pas de réponse en ${DELAI_MS / 1000} s` : `injoignable (${e?.cause?.code ?? e?.message ?? 'erreur'})`
+    const code = e?.cause?.code
+    const detail = e?.name === 'TimeoutError' ? `pas de réponse en ${DELAI_MS / 1000} s` : `injoignable (${CAUSES[code] ?? code ?? 'erreur réseau'})`
     return { ok: false, ms: duree(), detail }
   }
 }

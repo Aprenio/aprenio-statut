@@ -1,18 +1,25 @@
-# Toutes les 5 minutes (GitHub prend parfois quelques minutes de retard) : vérifier les services, garder les mesures
-# dans la branche « donnees » (un seul enregistrement, remplacé à chaque passage : l'historique ne grossit pas), puis
-# publier la page (site/) avec son statut.json sur statut.aprenio.fr.
+# Toutes les 5 minutes (GitHub prend parfois quelques minutes de retard) : vérifier les services, prévenir par un
+# ticket quand un incident commence ou se termine, garder les mesures dans la branche « donnees » (un seul
+# enregistrement, remplacé à chaque passage : l'historique ne grossit pas), puis publier la page (site/) avec son
+# statut.json sur statut.aprenio.fr.
 name: Sonde
 
 on:
   schedule:
     - cron: '*/5 * * * *'
   workflow_dispatch:
+    inputs:
+      essai_alerte:
+        description: 'Envoyer un ticket d’essai (ouvert puis fermé aussitôt)'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths: ['site/**', 'sonde/**', '.github/workflows/sonde.yml']
 
 permissions:
   contents: write
+  issues: write
   pages: write
   id-token: write
 
@@ -44,6 +51,15 @@ jobs:
         env:
           SUPABASE_CLE_PUBLIQUE: ${{ secrets.SUPABASE_CLE_PUBLIQUE }}
         run: node sonde/sonde.mjs donnees/donnees.json site/statut.json
+
+      - name: Prévenir (tickets d’alerte)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          ALERTER: ${{ vars.ALERTER }}
+          ESSAI: ${{ inputs.essai_alerte }}
+        run: |
+          node sonde/alertes.mjs donnees/donnees.json
+          if [ "$ESSAI" = "true" ]; then node sonde/alertes.mjs donnees/donnees.json --essai; fi
 
       - name: Garder les mesures
         working-directory: donnees

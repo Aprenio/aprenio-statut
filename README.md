@@ -26,6 +26,16 @@ La connexion et la base de données se vérifient avec la clé **publique** de S
 - **Disponibilité d'un jour** : la part des vérifications réussies (jours comptés à l'heure de Paris).
 - Un jour **gris** n'a pas de mesure : au début, la rangée se remplit jour après jour.
 
+## Les alertes
+
+Quand un incident commence, la sonde ouvre un **ticket** dans ce dépôt (étiquette `panne` ou `lenteurs`) et
+l'assigne aux personnes de la variable `ALERTER` du dépôt (identifiants GitHub séparés par des virgules ; Jamsta par
+défaut) : **GitHub leur envoie l'e-mail**. Quand l'incident se termine, la sonde écrit « Rétabli à 14:52, après
+47 min d'interruption » et ferme le ticket (nouvel e-mail).
+
+Pour voir à quoi ressemble une alerte : onglet **Actions** → **Sonde** → **Run workflow** → cocher « Envoyer un
+ticket d'essai ».
+
 ## Comment ça marche
 
 1. `.github/workflows/sonde.yml` se lance toutes les 5 minutes (GitHub prend parfois quelques minutes de retard).

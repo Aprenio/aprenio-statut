@@ -33,6 +33,7 @@ export function appliquerMesure(donnees, def, mesure) {
   const s = (donnees.services[def.id] ??= { echecsDeSuite: 0, premierEchec: null, lentsDeSuite: 0, premierLent: null, jours: {} })
   const jour = (s.jours[dateParis(mesure.t)] ??= { total: 0, ok: 0, lents: 0, ms: 0 })
   const instant = new Date(mesure.t).toISOString()
+  s.dernier = { t: instant, ok: mesure.ok, ms: mesure.ms, detail: mesure.detail }
   const ouvert = () => donnees.incidents.find((i) => i.service === def.id && i.fin === null)
   const ouvrir = (gravite, debut) =>
     donnees.incidents.push({
@@ -74,6 +75,55 @@ export function appliquerMesure(donnees, def, mesure) {
   const i = ouvert()
   if (i && (i.gravite === 'majeur' || !lent)) i.fin = instant
   if (lent && !ouvert() && s.lentsDeSuite >= LENTS_AVANT_INCIDENT) ouvrir('mineur', s.premierLent)
+}
+
+/* ---------- alertes : un ticket GitHub par incident (GitHub envoie l'e-mail aux personnes assignées) ---------- */
+
+export const ADRESSE_PAGE = 'https://statut.aprenio.fr'
+const HEURE_PARIS = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' })
+const JOUR_PARIS = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
+
+/** « 14:05 », à l'heure de Paris. */
+export const heureParis = (iso) => HEURE_PARIS.format(new Date(iso))
+/** « vendredi 4 décembre 2026 », à l'heure de Paris. */
+export const jourParis = (iso) => JOUR_PARIS.format(new Date(iso))
+
+/** « 47 min », « 1 h 12 min », « 2 h ». */
+export function dureeTexte(minutes) {
+  const m = Math.max(1, Math.round(minutes))
+  const h = Math.floor(m / 60)
+  if (!h) return `${m} min`
+  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`
+}
+
+/** Les tickets à ouvrir (incident en cours sans ticket) et à fermer (incident terminé dont le ticket est ouvert). */
+export function alertesAEnvoyer(donnees) {
+  return {
+    ouvrir: donnees.incidents.filter((i) => i.fin === null && !i.ticket),
+    fermer: donnees.incidents.filter((i) => i.fin !== null && i.ticket && !i.ticketFerme),
+  }
+}
+
+/** Le ticket qui annonce un incident : titre, texte, étiquette. `dernier` : la dernière mesure du service. */
+export function ticketOuverture(incident, nomService, dernier) {
+  const majeur = incident.gravite === 'majeur'
+  const lignes = [
+    `**${majeur ? incident.titre : `${nomService} : temps de réponse élevés`}** depuis ${heureParis(incident.debut)} (heure de Paris), le ${jourParis(incident.debut)}.`,
+    '',
+    ...(dernier ? [`- Dernière vérification à ${heureParis(dernier.t)} : ${dernier.detail}.`] : []),
+    `- Suivi en direct : ${ADRESSE_PAGE}`,
+    '',
+    'Ce ticket se fermera tout seul quand le service répondra de nouveau normalement.',
+  ]
+  return { titre: majeur ? `Panne en cours : ${incident.titre}` : `Lenteurs en cours : ${nomService}`, corps: lignes.join('\n'), etiquettes: [majeur ? 'panne' : 'lenteurs'] }
+}
+
+/** Le commentaire qui annonce la fin d'un incident, juste avant la fermeture de son ticket. */
+export function commentaireFermeture(incident) {
+  const duree = dureeTexte((Date.parse(incident.fin) - Date.parse(incident.debut)) / 60_000)
+  return incident.gravite === 'majeur'
+    ? `Rétabli à ${heureParis(incident.fin)} (heure de Paris), après ${duree} d’interruption.`
+    : `Temps de réponse revenus à la normale à ${heureParis(incident.fin)} (heure de Paris), après ${duree}.`
 }
 
 /** Oublie ce qui est sorti des 90 jours (les incidents en cours restent). */
