@@ -26,6 +26,21 @@ La connexion et la base de données se vérifient avec la clé **publique** de S
 - **Disponibilité d'un jour** : la part des vérifications réussies (jours comptés à l'heure de Paris).
 - Un jour **gris** n'a pas de mesure : au début, la rangée se remplit jour après jour.
 
+## Le parcours complet (compte d'essai)
+
+Avec un compte d'essai, la vérification « Connexion » devient le parcours d'un vrai utilisateur : **se connecter,
+lire ses droits** (une vraie lecture de la base au nom d'un utilisateur connecté), **se déconnecter**. Sans compte,
+elle vérifie seulement que le service de connexion répond.
+
+1. Supabase → **Authentication** → **Users** → **Add user** → **Create new user** : une adresse réservée (par exemple
+   `sonde-statut@aprenio.fr`, la boîte n'a pas besoin d'exister), un mot de passe long tiré de votre gestionnaire de
+   mots de passe, case **Auto Confirm User** cochée. Ne lui donnez **aucun rôle** dans la plateforme : il ne voit
+   rien et n'apparaît dans aucune promotion.
+2. GitHub → ce dépôt → **Settings** → **Secrets and variables** → **Actions** → deux secrets :
+   `SONDE_EMAIL` (l'adresse) et `SONDE_MOT_DE_PASSE` (le mot de passe).
+
+Le compte se connecte à chaque passage (toutes les 5 minutes) et sa session est fermée aussitôt.
+
 ## Les alertes
 
 Quand un incident commence, la sonde ouvre un **ticket** dans ce dépôt (étiquette `panne` ou `lenteurs`) et

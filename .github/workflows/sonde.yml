@@ -59,6 +59,8 @@ jobs:
       - name: Vérifier les services
         env:
           SUPABASE_CLE_PUBLIQUE: ${{ secrets.SUPABASE_CLE_PUBLIQUE }}
+          SONDE_EMAIL: ${{ secrets.SONDE_EMAIL }}
+          SONDE_MOT_DE_PASSE: ${{ secrets.SONDE_MOT_DE_PASSE }}
         run: node sonde/sonde.mjs donnees/donnees.json site/statut.json
 
       - name: Prévenir (tickets d’alerte)

@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run && node --test sonde/regles.test.mjs",
+    "test": "vitest run && node --test sonde/regles.test.mjs sonde/verifications.test.mjs",
     "sonde": "node sonde/sonde.mjs donnees/donnees.json site/statut.json",
     "apercu": "vite build && node scripts/apercu.mjs"
   },
