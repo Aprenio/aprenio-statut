@@ -116,9 +116,13 @@ function LigneService({ service, maintenant, niveauTitre }: { service: Service; 
   const TitreService = niveauTitre === 1 ? 'h2' : 'h3'
   return (
     <li className="px-4 py-4 sm:px-6">
-      <div className="flex items-center justify-between gap-3">
-        <TitreService className="min-w-0 truncate font-medium">{service.nom}</TitreService>
-        <span className={`inline-flex shrink-0 items-center gap-1.5 text-sm font-medium ${TEXTE_ETAT[etat]}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          {/* les noms peuvent être longs (« Envois des e-mails et des documents ») : ils passent à la ligne sur téléphone */}
+          <TitreService className="font-medium text-pretty">{service.nom}</TitreService>
+          {service.description ? <p className="mt-0.5 text-xs text-pretty text-doux">{service.description}</p> : null}
+        </div>
+        <span className={`mt-0.5 inline-flex shrink-0 items-center gap-1.5 text-sm font-medium ${TEXTE_ETAT[etat]}`}>
           <IconeEtat etat={etat} />
           {LIBELLE_ETAT[etat]}
         </span>

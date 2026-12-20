@@ -5,8 +5,10 @@
 name: Sonde
 
 on:
+  # toutes les 5 minutes, en évitant le début de l'heure (le moment le plus chargé chez GitHub). En vrai, GitHub ne la
+  # lance que quelques fois par jour : un réveil extérieur (README, « Le rythme de la sonde ») passe par workflow_dispatch.
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '3-58/5 * * * *'
   workflow_dispatch:
     inputs:
       essai_alerte:
@@ -60,11 +62,13 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: node sonde/annonces.mjs donnees/donnees.json
 
+      # la plateforme (app.aprenio.fr, admin.aprenio.fr) n'a besoin d'aucun secret ; la clé publique sert à l'ancienne
+      # plateforme ; le compte d'essai, s'il existe, ne sert que sur la bêta (staging.aprenio.fr)
       - name: Vérifier les services
         env:
           SUPABASE_CLE_PUBLIQUE: ${{ secrets.SUPABASE_CLE_PUBLIQUE }}
-          SONDE_EMAIL: ${{ secrets.SONDE_EMAIL }}
-          SONDE_MOT_DE_PASSE: ${{ secrets.SONDE_MOT_DE_PASSE }}
+          SONDE_BETA_EMAIL: ${{ secrets.SONDE_BETA_EMAIL }}
+          SONDE_BETA_MOT_DE_PASSE: ${{ secrets.SONDE_BETA_MOT_DE_PASSE }}
         run: node sonde/sonde.mjs donnees/donnees.json site/statut.json
 
       - name: Prévenir (tickets d’alerte)

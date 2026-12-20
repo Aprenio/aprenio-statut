@@ -20,6 +20,7 @@ import {
   maintenanceDuTicket,
   nettoyerMessage,
   rapportAEnvoyer,
+  reunirServices,
   ticketOuverture,
   ticketRapport,
 } from './regles.mjs'
@@ -324,5 +325,99 @@ describe('le rapport mensuel', () => {
       { mois: '2026-11', enCours: false, services: [{ id: 'plateforme', nom: 'Plateforme', disponibilite: 100, incidents: 0, minutesPanne: 0 }] },
     ])
     assert.equal(construireStatut(d, [PLATEFORME], T0).objectif, 99.9)
+  })
+})
+
+describe('les réglages d’un service', () => {
+  const ENVOIS = { id: 'envois', nom: 'Envois des e-mails et des documents', description: 'E-mails, documents, notifications', titrePanne: 'Envois des e-mails et des documents à l’arrêt', lenteur: false, courbe: false }
+  const BETA = { id: 'connexion-beta', nom: 'Connexion à la bêta', public: false }
+
+  it('le titre de la panne ; un état n’a ni lenteurs ni courbe', () => {
+    const d = donneesVides()
+    for (const m of [ok(T0, 4000), ok(T0 + 5 * MIN, 4000), ko(T0 + 10 * MIN), ko(T0 + 15 * MIN)]) appliquerMesure(d, ENVOIS, m)
+    assert.deepEqual(
+      d.incidents.map((i) => [i.titre, i.gravite]),
+      [['Envois des e-mails et des documents à l’arrêt', 'majeur']],
+    )
+    assert.equal(d.services.envois.jours['2026-12-04'].lents, 0)
+    assert.equal(d.services.envois.mesures, undefined)
+    assert.deepEqual(construireTemps(d, [ENVOIS], T0 + 15 * MIN).services, [])
+    assert.match(ticketRapport(d, [ENVOIS], '2026-12').corps, /\| Envois des e-mails et des documents \| 50,00\u00a0% \| \*\*non atteint\*\* \| 1 \| aucune \| — \|/)
+  })
+
+  it('la ligne d’explication passe dans le statut.json ; un service absent de la page n’apparaît ni sur la page ni dans le rapport', () => {
+    const d = donneesVides()
+    appliquerMesure(d, ENVOIS, ok(T0))
+    for (const m of [ko(T0), ko(T0 + 5 * MIN)]) appliquerMesure(d, BETA, m)
+    assert.equal(alertesAEnvoyer(d).ouvrir.length, 1)
+    const statut = construireStatut(d, [ENVOIS, BETA], T0 + 5 * MIN)
+    assert.deepEqual(
+      statut.services.map((x) => [x.id, x.description]),
+      [['envois', 'E-mails, documents, notifications']],
+    )
+    assert.deepEqual(
+      statut.rapports[0].services.map((x) => x.id),
+      ['envois'],
+    )
+    const r = ticketRapport(d, [ENVOIS, BETA], '2026-12')
+    assert.doesNotMatch(r.corps, /bêta/)
+    assert.match(r.corps, /Aucun incident\./)
+  })
+})
+
+describe('les services d’avant, réunis sous un seul', () => {
+  const ANCIENS = ['plateforme', 'apprenants', 'connexion', 'base']
+  const avant = () => {
+    const d = donneesVides()
+    // quatre passages pour les quatre services d'avant ; l'appli des apprenants rate le deuxième, la base est plus lente
+    for (const [k, t] of [T0, T0 + 5 * MIN, T0 + 10 * MIN, T0 + 15 * MIN].entries())
+      for (const id of ANCIENS) appliquerMesure(d, { id, nom: id }, id === 'apprenants' && k === 1 ? ko(t) : ok(t, id === 'base' ? 900 : 300))
+    d.maintenances.push({ id: 'maintenance-7', ticket: 7, titre: 'M', debut: iso(T0 + 60 * MIN), fin: iso(T0 + 90 * MIN), services: ['base', 'apprenants'], message: '' })
+    return d
+  }
+
+  it('jours, mois et courbe réunis : un passage échoue si l’une des parties échoue ; le plus lent des mêmes passages', () => {
+    const d = avant()
+    assert.equal(reunirServices(d, ANCIENS, 'ancienne', T0 + 20 * MIN), true)
+    assert.deepEqual(Object.keys(d.services), ['ancienne'])
+    assert.deepEqual(d.services.ancienne.jours['2026-12-04'], { total: 4, ok: 3, lents: 0, ms: 2700 })
+    assert.deepEqual(d.mois['2026-12'], { ancienne: { total: 4, ok: 3, lents: 0, ms: 2700, incidents: 0, minutesPanne: 0, minutesLenteur: 0 } })
+    assert.deepEqual(
+      d.services.ancienne.mesures.map(([, ms, reussi]) => [ms, reussi]),
+      [
+        [900, 1],
+        [10_000, 0],
+        [900, 1],
+        [900, 1],
+      ],
+    )
+    assert.deepEqual(d.maintenances[0].services, ['ancienne'])
+    assert.deepEqual(d.reunis, ['ancienne'])
+  })
+
+  it('une seule fois : ensuite, les anciens noms sont libres pour les nouveaux services', () => {
+    const d = avant()
+    reunirServices(d, ANCIENS, 'ancienne', T0 + 20 * MIN)
+    appliquerMesure(d, PLATEFORME, ok(T0 + 20 * MIN))
+    assert.equal(reunirServices(d, ANCIENS, 'ancienne', T0 + 25 * MIN), false)
+    assert.deepEqual(Object.keys(d.services).sort(), ['ancienne', 'plateforme'])
+    assert.equal(d.services.plateforme.jours['2026-12-04'].total, 1)
+    assert.equal(reunirServices(donneesVides(), ANCIENS, 'ancienne'), false)
+  })
+
+  it('les incidents passent au nouveau service ; un seul reste en cours', () => {
+    const d = donneesVides()
+    for (const t of [T0, T0 + 5 * MIN]) for (const id of ['apprenants', 'base']) appliquerMesure(d, { id, nom: id }, ko(t))
+    assert.equal(d.incidents.filter((i) => i.fin === null).length, 2)
+    reunirServices(d, ANCIENS, 'ancienne', T0 + 6 * MIN)
+    assert.deepEqual(
+      d.incidents.map((i) => [i.service, i.fin]),
+      [
+        ['ancienne', null],
+        ['ancienne', iso(T0 + 6 * MIN)],
+      ],
+    )
+    appliquerMesure(d, { id: 'ancienne', nom: 'Ancienne plateforme' }, ok(T0 + 10 * MIN))
+    assert.equal(d.incidents.filter((i) => i.fin === null).length, 0)
   })
 })

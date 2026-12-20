@@ -79,6 +79,24 @@ describe('la réponse du serveur', () => {
     expect(r.annonces).toEqual([{ id: 'm', titre: 'Mise à jour', debut: '2026-12-04T13:00:00Z', fin: '2026-12-04T15:00:00Z', services: ['base'], message: 'Une heure.' }])
   })
 
+  it('la ligne d’explication d’un service se lit ; vide ou d’un autre type, elle est ignorée', () => {
+    const service = VALIDE.services[0]
+    const r = lireReponse({
+      ...VALIDE,
+      services: [
+        { ...service, id: 'envois', description: ' E-mails, documents, notifications et tâches automatiques ' },
+        { ...service, id: 'vide', description: '  ' },
+        { ...service, id: 'nombre', description: 3 },
+      ],
+    })
+    expect(r.services.map((s) => [s.id, s.description])).toEqual([
+      ['envois', 'E-mails, documents, notifications et tâches automatiques'],
+      ['vide', undefined],
+      ['nombre', undefined],
+    ])
+    expect('description' in r.services[1]).toBe(false)
+  })
+
   it('l’objectif et la disponibilité mois par mois se lisent ; un mois illisible est écarté', () => {
     const r = lireReponse({
       ...VALIDE,

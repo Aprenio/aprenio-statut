@@ -42,6 +42,8 @@ export interface Jour {
 export interface Service {
   id: string
   nom: string
+  /** ce que fait le service, en une ligne compréhensible par tous (sous son nom) */
+  description?: string
   /** état actuel donné par le serveur ; s'il manque, il se déduit des incidents en cours */
   etat?: EtatService
   /** du plus ancien au plus récent */

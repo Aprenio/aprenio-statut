@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { genererTempsDemo } from '../src/statut/donneesDemo'
+import type { Temps } from '../src/statut/temps'
 import { TempsDeReponse } from '../src/statut/TempsDeReponse'
 
 const OUVERTURE = new Date(2026, 11, 4, 15, 0).getTime() // vendredi 4 décembre 2026, 15 h
@@ -56,6 +57,16 @@ describe('les temps de réponse', () => {
     expect(screen.getAllByText('Il y a 7 jours')).toHaveLength(3)
     expect(screen.getByText('Voir les valeurs (médiane de chaque jour)')).toBeTruthy()
     expect(screen.getAllByRole('row').length).toBeGreaterThanOrEqual(8)
+  })
+
+  it('un service tout juste suivi : sa première mesure (arrondie à la seconde par la sonde) se voit', async () => {
+    const genereLe = OUVERTURE + 780 // 15:00:00,780 : la sonde note la mesure à 15:00:01
+    const temps: Temps = { genereLe: new Date(genereLe).toISOString(), services: [{ id: 'plateforme', nom: 'Plateforme', jour: [[Math.round(genereLe / 1000), 310]], semaine: [] }] }
+    render(<TempsDeReponse charger={vi.fn(async () => temps)} />)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.getByRole('group', { name: /^Plateforme, temps de réponse sur 24 heures : médiane 310\u00a0ms/ })).toBeTruthy()
   })
 
   it('rien tant qu’aucune mesure n’est arrivée', async () => {

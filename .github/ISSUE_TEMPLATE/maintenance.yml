@@ -1,12 +1,12 @@
 name: Maintenance prévue
-description: Annoncer une maintenance sur statut.aprenio.fr, puis dans la plateforme et l'appli des apprenants 48 heures avant.
+description: Annoncer une maintenance sur statut.aprenio.fr.
 title: 'Maintenance : '
 labels: [maintenance]
 body:
   - type: markdown
     attributes:
       value: |
-        La maintenance s'affiche sur **statut.aprenio.fr** dans les minutes qui suivent, puis dans la plateforme et l'appli des apprenants **48 heures avant**. Pendant la maintenance, les services cochés ne déclenchent pas d'alerte. Pour l'annuler : fermez ce ticket ; pour changer une date : modifiez-le (« Edit »).
+        La maintenance s'affiche sur **statut.aprenio.fr** dans les minutes qui suivent. Pendant la maintenance, les services cochés ne déclenchent pas d'alerte. Pour l'annuler : fermez ce ticket ; pour changer une date : modifiez-le (« Edit »).
   - type: input
     id: debut
     attributes:
@@ -30,9 +30,12 @@ body:
       description: Aucun coché = tous les services.
       options:
         - label: Plateforme
-        - label: Appli des apprenants
         - label: Connexion
-        - label: Base de données
+        - label: Appli des apprenants
+        - label: Console d’Aprenio
+        - label: Envois des e-mails et des documents
+        - label: Fichiers
+        - label: Ancienne plateforme
   - type: textarea
     id: message
     attributes:
