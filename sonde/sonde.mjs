@@ -28,7 +28,6 @@ for (const { anciens, nouveau } of REUNIONS)
   if (reunirServices(donnees, anciens, nouveau, maintenant)) console.log(`Mesures de ${anciens.join(', ')} réunies sous « ${nouveau} ».`)
 
 const actifs = SERVICES.filter((def) => !def.parcours || compte)
-if (!cle) console.log('Secret SUPABASE_CLE_PUBLIQUE absent : la connexion et la base de l’ancienne plateforme ne sont pas vérifiées.')
 console.log(compte ? 'Bêta : parcours complet avec le compte d’essai.' : 'Bêta : pas de compte d’essai, pas de parcours complet.')
 
 const contexte = { cle, compte, sante: santePartagee(PLATEFORME) }

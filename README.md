@@ -8,8 +8,8 @@ Démonstration avec des données fictives : **statut.aprenio.fr/?demo**
 
 ## Ce qui est vérifié
 
-La plateforme d'aujourd'hui (app.aprenio.fr et la console), puis l'ancienne plateforme tant qu'elle sert. Sous chaque
-nom, la page dit en une ligne à quoi sert le service.
+La plateforme d'aujourd'hui : app.aprenio.fr et la console d'Aprenio. Sous chaque nom, la page dit en une ligne à quoi
+sert le service.
 
 | Service | Vérification |
 |---|---|
@@ -19,7 +19,6 @@ nom, la page dit en une ligne à quoi sert le service.
 | Console d'Aprenio | https://admin.aprenio.fr/administration mène à la page de connexion de la console, qui s'affiche |
 | Envois des e-mails et des documents | d'après l'état de santé : le programme qui envoie les e-mails, les documents, les notifications et fait les tâches automatiques (le « worker ») donne signe de vie |
 | Fichiers | d'après l'état de santé : l'espace des fichiers (Scaleway) répond |
-| Ancienne plateforme | https://aprenio.fr/ et https://apprenants.aprenio.fr/ répondent, et, avec la clé publique de Supabase, sa connexion et sa base de données (fonction `public.sonde_base()`, migration 100 de l'ancienne plateforme : elle rend l'heure du serveur et ne lit aucune table) |
 
 L'état de santé n'est demandé qu'une fois par passage, pour la plateforme, les envois et les fichiers. Il ne donne
 que le résumé public (« ok », « panne ») : aucun jeton n'est utilisé. Quand le serveur ne répond pas du tout, seule
@@ -30,12 +29,11 @@ La signature en ligne (DocuSeal), que l'état de santé suit aussi, n'est pas af
 plateforme ne s'en sert : une ligne à ajouter dans `sonde/services.mjs` (`sante: 'signatures'`) le jour venu.
 
 Les mesures de l'ancienne plateforme, suivie en quatre lignes jusqu'au 21/12/2026 (plateforme, appli des apprenants,
-connexion, base de données), ont été réunies une fois pour toutes sous « Ancienne plateforme »
-(`REUNIONS` dans `sonde/services.mjs`, `reunirServices` dans `sonde/regles.mjs`) : son historique est gardé.
-
-La clé publique de Supabase de l'ancienne plateforme est rangée dans le secret `SUPABASE_CLE_PUBLIQUE` du dépôt. Sans
-ce secret, la connexion et la base de l'ancienne plateforme ne sont pas vérifiées (ses pages, si). La nouvelle
-plateforme n'a besoin d'aucun secret.
+connexion, base de données), ont été rangées une fois pour toutes à part, sous « ancienne » (`REUNIONS` dans
+`sonde/services.mjs`, `reunirServices` dans `sonde/regles.mjs`) : la nouvelle plateforme prend les noms « plateforme » et
+« connexion » sans leur historique. Elles ne sont plus affichées : l'ancienne plateforme n'est plus suivie (Kevin,
+21/12/2026 : « ça ne sert à rien de l'afficher »). La plateforme n'a besoin d'aucun secret ; le secret
+`SUPABASE_CLE_PUBLIQUE` du dépôt ne sert plus.
 
 ## Les règles
 
