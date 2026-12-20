@@ -39,9 +39,12 @@ export function enMaintenance(donnees, idService, t) {
   return (donnees.maintenances ?? []).some((m) => concerne(m, idService) && Date.parse(m.debut) <= t && t < Date.parse(m.fin))
 }
 
+/** Le service s'affiche-t-il sur la page et dans le rapport mensuel ? (public: false : seulement les alertes) */
+export const estPublic = (def) => def.public !== false
+
 /**
- * Ajoute la mesure d'un service et ouvre ou ferme ses incidents. `def` : { id, nom } ;
- * `mesure` : { t (instant en ms), ok, ms (durée de la réponse), detail }. Modifie `donnees`.
+ * Ajoute la mesure d'un service et ouvre ou ferme ses incidents. `def` : { id, nom, titrePanne?, lenteur?, courbe? }
+ * (services.mjs) ; `mesure` : { t (instant en ms), ok, ms (durée de la réponse), detail }. Modifie `donnees`.
  */
 export function appliquerMesure(donnees, def, mesure) {
   const s = (donnees.services[def.id] ??= { echecsDeSuite: 0, premierEchec: null, lentsDeSuite: 0, premierLent: null, jours: {} })
@@ -50,7 +53,7 @@ export function appliquerMesure(donnees, def, mesure) {
   // maintenance annoncée : la vérification ne compte pas et n'ouvre pas d'incident
   if (enMaintenance(donnees, def.id, mesure.t)) return
   // la courbe des temps de réponse : [instant en secondes, durée en ms, 1 réussie | 0 échec]
-  ;(s.mesures ??= []).push([Math.round(mesure.t / 1000), mesure.ms, mesure.ok ? 1 : 0])
+  if (def.courbe !== false) (s.mesures ??= []).push([Math.round(mesure.t / 1000), mesure.ms, mesure.ok ? 1 : 0])
   const jour = (s.jours[dateParis(mesure.t)] ??= { total: 0, ok: 0, lents: 0, ms: 0 })
   const mois = compteMois(donnees, def.id, mesure.t)
   const ouvert = () => donnees.incidents.find((i) => i.service === def.id && i.fin === null)
@@ -58,7 +61,7 @@ export function appliquerMesure(donnees, def, mesure) {
     donnees.incidents.push({
       id: `${def.id}-${debut}`,
       service: def.id,
-      titre: gravite === 'majeur' ? `${def.nom} inaccessible` : 'Temps de réponse élevés',
+      titre: gravite === 'majeur' ? (def.titrePanne ?? `${def.nom} inaccessible`) : 'Temps de réponse élevés',
       gravite,
       debut,
       fin: null,
@@ -95,7 +98,8 @@ export function appliquerMesure(donnees, def, mesure) {
   mois.ms += mesure.ms
   s.echecsDeSuite = 0
   s.premierEchec = null
-  const lent = mesure.ms > SEUIL_LENT_MS
+  // lenteur: false : un état (le programme des envois vit-il ?), pas un temps de réponse
+  const lent = def.lenteur !== false && mesure.ms > SEUIL_LENT_MS
   if (lent) {
     jour.lents++
     mois.lents++
@@ -304,6 +308,74 @@ export function appliquerCommentaires(donnees, commentaires) {
   }
 }
 
+/* ---------- les services d'avant, réunis sous un seul (une fois pour toutes) ---------- */
+
+/** Réunit les comptes de plusieurs services mesurés aux mêmes passages : une vérification échoue si l'une d'elles échoue. */
+function reunirComptes(liste, sommes = []) {
+  const total = Math.max(...liste.map((c) => c.total))
+  // les échecs des parties, comptés comme s'ils tombaient à des passages différents (jamais moins d'échecs qu'en vrai)
+  const echecs = Math.min(total, liste.reduce((n, c) => n + (c.total - c.ok), 0))
+  const ok = total - echecs
+  // le temps d'un passage réussi : celui de la partie la plus lente en moyenne
+  const moyenne = Math.max(...liste.map((c) => (c.ok ? c.ms / c.ok : 0)))
+  const reuni = { total, ok, lents: Math.max(...liste.map((c) => c.lents)), ms: Math.round(moyenne * ok) }
+  for (const cle of sommes) reuni[cle] = liste.reduce((n, c) => n + (c[cle] ?? 0), 0)
+  return reuni
+}
+
+/**
+ * Réunit les mesures de services d'avant (`anciens`, leurs identifiants) sous un nouveau service, une seule fois
+ * (noté dans `donnees.reunis`) : jours et mois (un passage échoue si l'une des parties échoue), courbe (le plus lent des
+ * mêmes passages), incidents et maintenances. Les anciens identifiants sont ensuite libres. Rend vrai si la réunion a
+ * eu lieu. Modifie `donnees`.
+ */
+export function reunirServices(donnees, anciens, nouveau, maintenant = Date.now()) {
+  donnees.reunis ??= []
+  const presents = anciens.filter((id) => donnees.services[id])
+  if (donnees.reunis.includes(nouveau) || !presents.length) return false
+  const parties = presents.map((id) => donnees.services[id])
+
+  const jours = {}
+  for (const date of new Set(parties.flatMap((p) => Object.keys(p.jours ?? {})))) jours[date] = reunirComptes(parties.flatMap((p) => p.jours?.[date] ?? []))
+  const parInstant = new Map()
+  for (const [t, ms, ok] of parties.flatMap((p) => p.mesures ?? [])) {
+    const avant = parInstant.get(t)
+    parInstant.set(t, avant ? [t, Math.max(avant[1], ms), avant[2] && ok ? 1 : 0] : [t, ms, ok])
+  }
+  const dernier = parties.map((p) => p.dernier).filter(Boolean).sort((a, b) => Date.parse(b.t) - Date.parse(a.t))[0]
+  donnees.services[nouveau] = {
+    echecsDeSuite: 0,
+    premierEchec: null,
+    lentsDeSuite: 0,
+    premierLent: null,
+    jours,
+    mesures: [...parInstant.values()].sort((a, b) => a[0] - b[0]),
+    ...(dernier ? { dernier } : {}),
+  }
+  for (const id of presents) delete donnees.services[id]
+
+  for (const comptes of Object.values(donnees.mois ?? {})) {
+    const liste = anciens.flatMap((id) => comptes[id] ?? [])
+    if (!liste.length) continue
+    for (const id of anciens) delete comptes[id]
+    comptes[nouveau] = reunirComptes(liste, ['incidents', 'minutesPanne', 'minutesLenteur'])
+  }
+
+  // les incidents passent au nouveau service ; un seul peut rester en cours (le plus ancien), les autres s'arrêtent ici
+  let enCours = null
+  for (const i of [...donnees.incidents].sort((a, b) => Date.parse(a.debut) - Date.parse(b.debut))) {
+    if (!anciens.includes(i.service)) continue
+    i.service = nouveau
+    if (i.fin !== null) continue
+    if (enCours) i.fin = new Date(maintenant).toISOString()
+    else enCours = i
+  }
+  for (const m of donnees.maintenances ?? []) if (m.services.some((id) => anciens.includes(id))) m.services = [...new Set(m.services.map((id) => (anciens.includes(id) ? nouveau : id)))]
+
+  donnees.reunis.push(nouveau)
+  return true
+}
+
 /* ---------- 90 jours ---------- */
 
 /** Oublie ce qui est sorti des 90 jours (les incidents en cours et les maintenances à venir restent). */
@@ -319,7 +391,10 @@ export function elaguer(donnees, maintenant) {
   for (const cle of Object.keys(donnees.mois ?? {})) if (cle < limiteMois) delete donnees.mois[cle]
 }
 
-/** Le statut.json que lit la page : les 90 derniers jours (heure de Paris) des services déjà mesurés, les annonces. */
+/**
+ * Le statut.json que lit la page : les 90 derniers jours (heure de Paris) des services publics déjà mesurés, avec leur
+ * ligne d'explication, et les annonces.
+ */
 export function construireStatut(donnees, services, maintenant) {
   const aujourdhui = dateParis(maintenant)
   const dates = Array.from({ length: JOURS }, (_, k) => decalerDate(aujourdhui, k - (JOURS - 1)))
@@ -329,7 +404,7 @@ export function construireStatut(donnees, services, maintenant) {
   return {
     genereLe: donnees.derniere ?? new Date(maintenant).toISOString(),
     services: services
-      .filter((def) => Object.keys(donnees.services[def.id]?.jours ?? {}).length > 0)
+      .filter((def) => estPublic(def) && Object.keys(donnees.services[def.id]?.jours ?? {}).length > 0)
       .map((def) => {
         const s = donnees.services[def.id]
         const incidents = donnees.incidents.filter((i) => i.service === def.id)
@@ -339,6 +414,7 @@ export function construireStatut(donnees, services, maintenant) {
         return {
           id: def.id,
           nom: def.nom,
+          ...(def.description ? { description: def.description } : {}),
           etat: enMaintenanceMaintenant ? 'maintenance' : !ouvert ? 'operationnel' : ouvert.gravite === 'majeur' ? 'panne' : 'degrade',
           jours: dates.map((date) => {
             const j = s.jours[date]
@@ -378,7 +454,7 @@ export function construireTemps(donnees, services, maintenant) {
   return {
     genereLe: donnees.derniere ?? new Date(maintenant).toISOString(),
     services: services
-      .filter((def) => donnees.services[def.id]?.mesures?.length)
+      .filter((def) => estPublic(def) && donnees.services[def.id]?.mesures?.length)
       .map((def) => {
         const mesures = donnees.services[def.id].mesures
         const heures = new Map()
@@ -440,7 +516,7 @@ export function construireRapports(donnees, services, maintenant) {
       mois: cle,
       enCours: cle === courant,
       services: services
-        .filter((s) => donnees.mois[cle][s.id])
+        .filter((s) => estPublic(s) && donnees.mois[cle][s.id])
         .map((s) => {
           const c = donnees.mois[cle][s.id]
           const d = disponibiliteMois(c)
@@ -461,17 +537,21 @@ const JOUR_MOIS_PARIS = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Par
 export function ticketRapport(donnees, services, mois) {
   const comptes = donnees.mois?.[mois] ?? {}
   const lignes = services
-    .filter((s) => comptes[s.id])
+    .filter((s) => estPublic(s) && comptes[s.id])
     .map((s) => {
       const c = comptes[s.id]
       const d = disponibiliteMois(c)
       const atteint = d !== null && d >= OBJECTIF
-      return `| ${s.nom} | ${d === null ? '—' : pourcent(d)} | ${d === null ? '—' : atteint ? 'atteint' : '**non atteint**'} | ${c.incidents} | ${c.minutesPanne >= 1 ? dureeTexte(c.minutesPanne) : 'aucune'} | ${c.ok ? `${Math.round(c.ms / c.ok)}\u00a0ms` : '—'} |`
+      // un état (lenteur: false) n'a pas de temps de réponse à montrer
+      const moyenne = c.ok && s.lenteur !== false ? `${Math.round(c.ms / c.ok)}\u00a0ms` : '—'
+      return `| ${s.nom} | ${d === null ? '—' : pourcent(d)} | ${d === null ? '—' : atteint ? 'atteint' : '**non atteint**'} | ${c.incidents} | ${c.minutesPanne >= 1 ? dureeTexte(c.minutesPanne) : 'aucune'} | ${moyenne} |`
     })
   const nom = (id) => services.find((s) => s.id === id)?.nom ?? id
   const duMois = (debut) => moisParis(Date.parse(debut)) === mois
+  // les incidents des services absents de la page (la bêta) restent dans leurs propres tickets
+  const publics = new Set(services.filter(estPublic).map((s) => s.id))
   const incidents = donnees.incidents
-    .filter((i) => duMois(i.debut))
+    .filter((i) => duMois(i.debut) && publics.has(i.service))
     .sort((a, b) => Date.parse(a.debut) - Date.parse(b.debut))
     .map((i) => {
       const message = i.messages?.at(-1)?.texte

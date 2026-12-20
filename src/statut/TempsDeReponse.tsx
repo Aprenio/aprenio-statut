@@ -24,7 +24,8 @@ export function TempsDeReponse({ charger, intervalleMs = 5 * 60_000 }: { charger
   const [periode, setPeriode] = useState<Periode>('jour')
   const idTitre = useId()
   if (!donnees?.services.length) return null
-  const fin = Date.parse(donnees.genereLe) / 1000
+  // la sonde arrondit l'instant de chaque mesure à la seconde : la dernière (celle de genereLe) reste dans la fenêtre
+  const fin = Math.ceil(Date.parse(donnees.genereLe) / 1000)
   const debut = fin - DUREE_PERIODE[periode]
   const series = donnees.services.map((s) => ({ s, points: pointsDe(s, periode).filter((p) => p.t >= debut && p.t <= fin) }))
   const yMax = echelleCommune(series.flatMap((x) => x.points))

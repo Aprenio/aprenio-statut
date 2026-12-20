@@ -16,10 +16,10 @@ const MINUTE = 60_000
 const MINUTES_PAR_JOUR = 24 * 60
 
 const SERVICES = [
-  { id: 'api', nom: 'API', suiviDepuis: NB_JOURS },
-  { id: 'web', nom: 'Application Web', suiviDepuis: NB_JOURS },
+  { id: 'api', nom: 'API', description: 'Les échanges entre les applis et le serveur', suiviDepuis: NB_JOURS },
+  { id: 'web', nom: 'Application Web', description: 'Les pages de la plateforme', suiviDepuis: NB_JOURS },
   // surveillée depuis 85 jours seulement : les 5 premiers jours sont gris
-  { id: 'base', nom: 'Base de données', suiviDepuis: 85 },
+  { id: 'base', nom: 'Base de données', description: 'Les données de l’organisme', suiviDepuis: 85 },
 ] as const
 
 interface IncidentPasse {
@@ -129,6 +129,7 @@ function genererJours(maintenant: number, ouverture: number): ReponseStatut & { 
     services: SERVICES.map((s) => ({
       id: s.id,
       nom: s.nom,
+      description: s.description,
       jours: Array.from({ length: NB_JOURS }, (_, k): Jour => {
         const ilYA = NB_JOURS - 1 - k
         const date = decalerDate(aujourdhui, -ilYA)

@@ -54,6 +54,8 @@ describe('la carte', () => {
     }
     expect(ligne('API').textContent).toContain(`99,98${ESP}% de disponibilité`)
     expect(ligne('Base de données').textContent).toContain(`99,96${ESP}% de disponibilité`)
+    // sous le nom, ce que fait le service, en mots de tous les jours
+    expect(within(ligne('Application Web')).getByText('Les pages de la plateforme')).toBeTruthy()
     expect(screen.getByText('Perturbation en cours : API')).toBeTruthy()
     expect(screen.getByText('Historique des incidents (7)')).toBeTruthy()
   })

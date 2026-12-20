@@ -1,5 +1,6 @@
-/* La page de statut.aprenio.fr : la carte « État des services », avec au-dessus le nom de l'organisme (ou, en
-   démonstration, l'avertissement « données fictives ») et en dessous la façon dont les mesures sont faites. */
+/* La page de statut.aprenio.fr : la carte « État des services », avec au-dessus le nom d'Aprenio (la plateforme sert
+   plusieurs organismes ; en démonstration, l'avertissement « données fictives ») et en dessous la façon dont les
+   mesures sont faites. */
 import type { Chargeur } from './statut/api'
 import { PageDeStatut } from './statut/PageDeStatut'
 import type { Temps } from './statut/temps'
@@ -14,7 +15,7 @@ export function Page({ charger, temps, demo }: { charger: Chargeur; temps: (sign
           Démonstration : services et incidents fictifs
         </p>
       ) : (
-        <p className="text-sm font-semibold tracking-tight text-doux">Aprenio · École Gustave</p>
+        <p className="text-sm font-semibold tracking-tight text-doux">Aprenio</p>
       )}
       <PageDeStatut charger={charger} niveauTitre={1} />
       <TempsDeReponse charger={temps} />

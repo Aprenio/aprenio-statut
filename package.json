@@ -3,11 +3,11 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "État des services Aprenio : une sonde vérifie les services toutes les 5 minutes, la page montre leur disponibilité jour par jour sur 90 jours (React + TypeScript + Tailwind CSS).",
+  "description": "État des services Aprenio : une sonde vérifie la plateforme (app.aprenio.fr), la connexion, l'appli des apprenants, la console, les envois et les fichiers toutes les 5 minutes ; la page montre leur disponibilité jour par jour sur 90 jours (React + TypeScript + Tailwind CSS).",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "vitest run && node --test sonde/regles.test.mjs sonde/verifications.test.mjs",
+    "test": "vitest run && node --test sonde/regles.test.mjs sonde/verifications.test.mjs sonde/services.test.mjs",
     "sonde": "node sonde/sonde.mjs donnees/donnees.json site/statut.json",
     "apercu": "vite build && node scripts/apercu.mjs"
   },

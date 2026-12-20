@@ -94,7 +94,8 @@ function lireService(v: unknown): Service | null {
     .map(lireJour)
     .filter((j): j is Jour => j !== null)
     .sort((a, b) => a.date.localeCompare(b.date))
-  return ETATS.includes(etat) ? { id, nom, etat: etat as EtatService, jours } : { id, nom, jours }
+  const description = texte(v.description) ? { description: v.description.trim() } : {}
+  return ETATS.includes(etat) ? { id, nom, ...description, etat: etat as EtatService, jours } : { id, nom, ...description, jours }
 }
 
 /**
