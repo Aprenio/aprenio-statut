@@ -331,8 +331,14 @@ function reunirComptes(liste, sommes = []) {
  */
 export function reunirServices(donnees, anciens, nouveau, maintenant = Date.now()) {
   donnees.reunis ??= []
+  if (donnees.reunis.includes(nouveau)) return false
   const presents = anciens.filter((id) => donnees.services[id])
-  if (donnees.reunis.includes(nouveau) || !presents.length) return false
+  if (!presents.length) {
+    // rien à réunir (des mesures toutes neuves) : c'est noté aussi, sinon les nouveaux services qui reprennent ces
+    // noms (« plateforme », « connexion ») seraient pris pour des anciens au passage suivant
+    donnees.reunis.push(nouveau)
+    return false
+  }
   const parties = presents.map((id) => donnees.services[id])
 
   const jours = {}
