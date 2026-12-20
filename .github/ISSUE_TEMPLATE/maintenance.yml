@@ -35,7 +35,6 @@ body:
         - label: Console d’Aprenio
         - label: Envois des e-mails et des documents
         - label: Fichiers
-        - label: Ancienne plateforme
   - type: textarea
     id: message
     attributes:

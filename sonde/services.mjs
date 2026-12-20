@@ -19,8 +19,6 @@ export const PLATEFORME = 'https://app.aprenio.fr'
 export const CONSOLE = 'https://admin.aprenio.fr'
 /** La bêta : seul endroit où passe le parcours complet avec un compte d'essai (jamais un compte de la production). */
 export const BETA = 'https://staging.aprenio.fr'
-/** La base Supabase de l'ancienne plateforme. */
-export const SUPABASE = 'https://wlqanyqgskwdpuztaglr.supabase.co'
 /** L'engagement de disponibilité de chaque service, par mois (rapport mensuel, tableau de la page). */
 export const OBJECTIF_DISPONIBILITE = 99.9
 
@@ -72,27 +70,15 @@ export const SERVICES = [
     lenteur: false,
     courbe: false,
   },
-  {
-    id: 'ancienne',
-    nom: 'Ancienne plateforme',
-    description: 'aprenio.fr et son appli des apprenants, encore ouvertes pendant le passage à la nouvelle plateforme',
-    parties: [
-      { nom: 'pages', url: 'https://aprenio.fr/', contient: '<div id="root"' },
-      { nom: 'appli des apprenants', url: 'https://apprenants.aprenio.fr/', contient: '<div id="espace"' },
-      { nom: 'connexion', url: `${SUPABASE}/auth/v1/health`, cle: true },
-      // public.sonde_base() (migration 100 de l'ancienne plateforme) : rend l'heure du serveur, ne lit aucune table
-      { nom: 'base de données', url: `${SUPABASE}/rest/v1/rpc/sonde_base`, cle: true },
-    ],
-  },
   // la bêta : le parcours complet avec le compte d'essai, pour être prévenu avant qu'une mise à jour casse la connexion
   // (absent de la page : seulement les alertes) ; il ne tourne qu'avec les secrets SONDE_BETA_EMAIL et SONDE_BETA_MOT_DE_PASSE
   { id: 'connexion-beta', nom: 'Connexion à la bêta', titrePanne: 'Connexion impossible sur la bêta', parcours: BETA, public: false },
 ]
 
 /**
- * Les services d'avant, réunis une fois pour toutes sous un nouveau service : jusqu'au 21/12/2026, la page suivait
- * l'ancienne plateforme en quatre lignes (pages, appli des apprenants, connexion, base de données). Leurs mesures
- * deviennent celles de « Ancienne plateforme » (regles.mjs, reunirServices), avant que la nouvelle plateforme ne prenne
- * les noms « plateforme » et « connexion ».
+ * Les services d'avant, réunis une fois pour toutes sous un autre nom : jusqu'au 21/12/2026, la page suivait l'ancienne
+ * plateforme en quatre lignes (pages, appli des apprenants, connexion, base de données). Leurs mesures sont rangées à part,
+ * sous « ancienne » (regles.mjs, reunirServices), pour que la nouvelle plateforme prenne les noms « plateforme » et
+ * « connexion » sans leur historique. Elles ne sont plus affichées (Kevin, 21/12/2026 : « ça ne sert à rien de l'afficher »).
  */
 export const REUNIONS = [{ anciens: ['plateforme', 'apprenants', 'connexion', 'base'], nouveau: 'ancienne' }]

@@ -37,9 +37,10 @@ describe('les services', () => {
     }
   })
 
-  it('les services d’avant réunis ne prennent pas le nom d’un service de la page', () => {
+  it('les mesures des services d’avant sont rangées à part : ni sous un service de la page, ni affichées', () => {
     for (const { anciens, nouveau } of REUNIONS) {
-      assert.ok(SERVICES.some((s) => s.id === nouveau))
+      // « Ancienne plateforme » n'est plus sur la page (Kevin, 21/12/2026)
+      assert.ok(!SERVICES.some((s) => s.id === nouveau))
       assert.ok(!anciens.includes(nouveau))
     }
   })
