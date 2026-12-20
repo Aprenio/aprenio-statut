@@ -402,7 +402,14 @@ describe('les services d’avant, réunis sous un seul', () => {
     assert.equal(reunirServices(d, ANCIENS, 'ancienne', T0 + 25 * MIN), false)
     assert.deepEqual(Object.keys(d.services).sort(), ['ancienne', 'plateforme'])
     assert.equal(d.services.plateforme.jours['2026-12-04'].total, 1)
-    assert.equal(reunirServices(donneesVides(), ANCIENS, 'ancienne'), false)
+  })
+
+  it('des mesures toutes neuves : rien à réunir, et les nouveaux services ne sont jamais pris pour des anciens', () => {
+    const d = donneesVides()
+    assert.equal(reunirServices(d, ANCIENS, 'ancienne', T0), false)
+    appliquerMesure(d, PLATEFORME, ok(T0))
+    assert.equal(reunirServices(d, ANCIENS, 'ancienne', T0 + 5 * MIN), false)
+    assert.deepEqual(Object.keys(d.services), ['plateforme'])
   })
 
   it('les incidents passent au nouveau service ; un seul reste en cours', () => {
