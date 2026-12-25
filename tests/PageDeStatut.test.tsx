@@ -142,7 +142,11 @@ describe('la carte', () => {
 describe('la disponibilité mois par mois', () => {
   it('un service par ligne, un mois par colonne, « sous l’objectif » quand l’engagement n’est pas tenu', async () => {
     await monter()
-    expect(screen.getByRole('heading', { name: 'Disponibilité mois par mois' })).toBeTruthy()
+    // repliée : elle s'ouvre d'un clic sur son titre
+    const titre = screen.getByRole('heading', { name: 'Disponibilité mois par mois' })
+    expect(titre.closest('details')!.open).toBe(false)
+    fireEvent.click(titre)
+    expect(titre.closest('details')!.open).toBe(true)
     // le nom entier du mois ; sur téléphone, un nom court que les lecteurs d'écran ignorent
     expect(screen.getAllByRole('columnheader').map((c) => c.querySelector('span')?.textContent ?? c.textContent)).toEqual(['Service', 'Décembre 2026', 'Novembre 2026', 'Octobre 2026', 'Septembre 2026'])
     const base = screen.getByRole('rowheader', { name: 'Base de données' }).closest('tr')!.querySelectorAll('td')

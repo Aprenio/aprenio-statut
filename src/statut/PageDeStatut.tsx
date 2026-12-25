@@ -3,7 +3,7 @@
    plateforme) : un bandeau dit d'abord si tout va bien (Banner), trois chiffres résument la période (Stat), puis
    chaque service avec sa pastille (Status) et sa disponibilité jour par jour sur 90 jours (une barre par jour, de J-89 à
    aujourd'hui ; 60 ou 30 jours quand la rangée est étroite), l'historique des incidents en frise (Timeline) et la
-   disponibilité mois par mois.
+   disponibilité mois par mois, repliée : elle s'ouvre d'un clic sur son titre.
    Infobulle au survol, au toucher ou au clavier : la date, la disponibilité du jour et ses incidents (titre et durée).
    Les données se mettent à jour toutes les 30 secondes sans recharger la page (useStatut) ; elles viennent d'un
    « chargeur » : chargeurApi() pour GET /api/status, chargeurDemo() pour des données fictives.
@@ -12,7 +12,7 @@
    les états ont un texte en couleur contrastée (AA), les animations respectent « réduire les animations ».
    ===================================================================== */
 import { cn } from 'cn'
-import { Activity, CalendarCheck, CircleCheck, CircleX, Hourglass, RefreshCw, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react'
+import { Activity, CalendarCheck, ChevronRight, CircleCheck, CircleX, Hourglass, RefreshCw, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { Etat, type Ton } from '@/components/etat'
 import { LogoAprenio } from '@/components/logo'
@@ -146,6 +146,26 @@ export function Bloc({ titre, compte, action, children }: { titre: string; compt
           {action}
         </CardHeader>
         <CardContent className="flex flex-col gap-4">{children}</CardContent>
+      </Card>
+    </section>
+  )
+}
+
+/** Un bloc fermé, qui s'ouvre d'un clic sur son titre : ce qu'on ne lit que si on le cherche. */
+function BlocReplie({ titre, children }: { titre: string; children: ReactNode }) {
+  const id = useId()
+  return (
+    <section aria-labelledby={id}>
+      <Card className="py-0 sm:[--card-spacing:--spacing(5)]">
+        <details className="group">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-xl p-(--card-spacing) text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+            <CardTitle className="text-card-foreground">
+              <h2 id={id}>{titre}</h2>
+            </CardTitle>
+            <ChevronRight aria-hidden="true" className="size-4 shrink-0 group-open:rotate-90 motion-safe:transition-transform" />
+          </summary>
+          <CardContent className="flex flex-col gap-4 pb-(--card-spacing)">{children}</CardContent>
+        </details>
       </Card>
     </section>
   )
@@ -554,7 +574,7 @@ function RapportsMensuels({ rapports, objectif }: { rapports: readonly RapportMo
   if (!rapports.length) return null
   const services = [...new Map(rapports.flatMap((r) => r.services.map((s) => [s.id, s.nom] as const))).entries()]
   return (
-    <Bloc titre="Disponibilité mois par mois">
+    <BlocReplie titre="Disponibilité mois par mois">
       <Table className="tabular-nums [&_tr>*:first-child]:pl-0 [&_tr>*:last-child]:pr-0">
         <TableHeader>
           <TableRow className="hover:bg-transparent">
@@ -594,7 +614,7 @@ function RapportsMensuels({ rapports, objectif }: { rapports: readonly RapportMo
         </TableBody>
       </Table>
       {objectif !== undefined && <p className="text-xs text-muted-foreground">Objectif : {String(objectif).replace('.', ',')}&nbsp;% de disponibilité par service et par mois.</p>}
-    </Bloc>
+    </BlocReplie>
   )
 }
 
