@@ -1,27 +1,72 @@
 @import 'tailwindcss' source('.');
+@import 'tw-animate-css';
 
-/* Démonstration de la carte « État des services » : une colonne centrée de la largeur d'un tableau de bord étroit.
-   Jetons de couleur repris de la plateforme Aprenio (mêmes noms, mêmes valeurs, clair et sombre), plus les quatre
-   couleurs des barres du cahier des charges (vert, orange, rouge, gris ; le gris s'assombrit en mode sombre). */
+/* La page de statut.aprenio.fr : les couleurs et les noms de la plateforme (src/app/globals.css du dépôt aprenio-saas),
+   pour que les pièces de Dice UI et de shadcn/ui (src/components/ui) s'y posent telles quelles ; plus les couleurs des
+   barres : vert, orange, rouge, bleu (maintenance) et gris, qui s'assombrit en thème sombre. */
+
+/* thème sombre : choisi (data-theme="dark" sur <html>), sinon celui de l'appareil */
+@custom-variant dark {
+  &:where([data-theme='dark'], [data-theme='dark'] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme='light']), :root:not([data-theme='light']) *) {
+      @slot;
+    }
+  }
+}
+
+/* les états qu'emploient les pièces copiées (les mêmes que dans shadcn/tailwind.css) */
+@custom-variant data-open {
+  &:where([data-state='open']),
+  &:where([data-open]:not([data-open='false'])) {
+    @slot;
+  }
+}
+@custom-variant data-closed {
+  &:where([data-state='closed']),
+  &:where([data-closed]:not([data-closed='false'])) {
+    @slot;
+  }
+}
+@custom-variant data-horizontal {
+  &:where([data-orientation='horizontal']) {
+    @slot;
+  }
+}
+@custom-variant data-vertical {
+  &:where([data-orientation='vertical']) {
+    @slot;
+  }
+}
+
 :root {
-  --fond: #f5f6f8;
-  --surface: #ffffff;
-  --surface-2: #f0f2f5;
-  --bord: #e2e5ea;
-  --texte: #101623;
-  --doux: #5d6677;
-  --accent: #4f46e5;
+  --background: #f5f6f8;
+  --foreground: #101623;
+  --card: #ffffff;
+  --card-foreground: #101623;
+  --popover: #ffffff;
+  --popover-foreground: #101623;
+  --primary: #4f46e5;
+  --primary-foreground: #ffffff;
+  --secondary: #f0f2f5;
+  --secondary-foreground: #101623;
+  --muted: #f0f2f5;
+  --muted-foreground: #5d6677;
+  --accent: #eef0ff;
+  --accent-foreground: #4338ca;
+  --destructive: #c81e1e;
+  --border: #e2e5ea;
+  --input: #cfd4dc;
+  --ring: #4f46e5;
+  --radius: 0.625rem;
   --ok: #15803d;
-  --ok-doux: #e8f7ee;
   --alerte: #b45309;
-  --alerte-doux: #fdf3e2;
   --danger: #dc2626;
-  --danger-doux: #fdecec;
   --info: #0369a1;
-  --info-doux: #e6f3fa;
-  --ombre-flottante: 0 1px 2px rgb(16 22 35 / 0.06), 0 8px 24px rgb(16 22 35 / 0.1);
-  /* l'aire sous la courbe des temps de réponse : l'accent, très léger (suit le thème) */
-  --courbe-fond: color-mix(in oklab, var(--accent) 14%, transparent);
+  /* l'aire sous la courbe des temps de réponse : la couleur principale, très légère */
+  --courbe-fond: color-mix(in oklab, var(--primary) 14%, transparent);
   --barre-maintenance: #3b82f6;
   --barre-ok: #10b981;
   --barre-mineur: #f59e0b;
@@ -32,77 +77,114 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     color-scheme: dark;
-    --fond: #0a0c11;
-    --surface: #11141b;
-    --surface-2: #171b24;
-    --bord: #252a35;
-    --texte: #e7eaf1;
-    --doux: #969fb2;
-    --accent: #8b8cf8;
+    --background: #0a0c11;
+    --foreground: #e7eaf1;
+    --card: #11141b;
+    --card-foreground: #e7eaf1;
+    --popover: #11141b;
+    --popover-foreground: #e7eaf1;
+    --primary: #8b8cf8;
+    --primary-foreground: #0b0c14;
+    --secondary: #171b24;
+    --secondary-foreground: #e7eaf1;
+    --muted: #171b24;
+    --muted-foreground: #969fb2;
+    --accent: #1d1f3d;
+    --accent-foreground: #a5a6fb;
+    --destructive: #f87171;
+    --border: #252a35;
+    --input: #353c4a;
+    --ring: #8b8cf8;
     --ok: #4ade80;
-    --ok-doux: #0f2a1a;
     --alerte: #fbbf24;
-    --alerte-doux: #2e2410;
     --danger: #f87171;
-    --danger-doux: #331616;
     --info: #38bdf8;
-    --info-doux: #0c2532;
-    --ombre-flottante: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.3);
     --barre-vide: #2c323e;
   }
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --fond: #0a0c11;
-  --surface: #11141b;
-  --surface-2: #171b24;
-  --bord: #252a35;
-  --texte: #e7eaf1;
-  --doux: #969fb2;
-  --accent: #8b8cf8;
+  --background: #0a0c11;
+  --foreground: #e7eaf1;
+  --card: #11141b;
+  --card-foreground: #e7eaf1;
+  --popover: #11141b;
+  --popover-foreground: #e7eaf1;
+  --primary: #8b8cf8;
+  --primary-foreground: #0b0c14;
+  --secondary: #171b24;
+  --secondary-foreground: #e7eaf1;
+  --muted: #171b24;
+  --muted-foreground: #969fb2;
+  --accent: #1d1f3d;
+  --accent-foreground: #a5a6fb;
+  --destructive: #f87171;
+  --border: #252a35;
+  --input: #353c4a;
+  --ring: #8b8cf8;
   --ok: #4ade80;
-  --ok-doux: #0f2a1a;
   --alerte: #fbbf24;
-  --alerte-doux: #2e2410;
   --danger: #f87171;
-  --danger-doux: #331616;
   --info: #38bdf8;
-  --info-doux: #0c2532;
-  --ombre-flottante: 0 1px 2px rgb(0 0 0 / 0.4), 0 8px 24px rgb(0 0 0 / 0.3);
   --barre-vide: #2c323e;
 }
 
 @theme inline {
-  --color-fond: var(--fond);
-  --color-surface: var(--surface);
-  --color-surface-2: var(--surface-2);
-  --color-bord: var(--bord);
-  --color-texte: var(--texte);
-  --color-doux: var(--doux);
+  --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-heading: var(--font-sans);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
   --color-ok: var(--ok);
-  --color-ok-doux: var(--ok-doux);
   --color-alerte: var(--alerte);
-  --color-alerte-doux: var(--alerte-doux);
   --color-danger: var(--danger);
-  --color-danger-doux: var(--danger-doux);
   --color-info: var(--info);
-  --color-info-doux: var(--info-doux);
   --color-barre-maintenance: var(--barre-maintenance);
   --color-barre-ok: var(--barre-ok);
   --color-barre-mineur: var(--barre-mineur);
   --color-barre-majeur: var(--barre-majeur);
   --color-barre-vide: var(--barre-vide);
-  --shadow-flottante: var(--ombre-flottante);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-body {
-  background: var(--fond);
-  color: var(--texte);
-  font-family: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  padding-block: 2rem 3rem;
-  padding-left: max(16px, env(safe-area-inset-left, 0px));
-  padding-right: max(16px, env(safe-area-inset-right, 0px));
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: 'cv11', 'ss01';
+    padding-block: 2rem 3rem;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+  /* boutons : curseur main (Tailwind 4 l'a retiré par défaut) */
+  button:not(:disabled) {
+    cursor: pointer;
+  }
 }

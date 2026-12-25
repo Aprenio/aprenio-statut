@@ -51,8 +51,8 @@ describe('les temps de réponse', () => {
   it('7 jours : une médiane par heure ; le tableau des valeurs suit la période', async () => {
     await monter()
     expect(screen.getByText('Voir les valeurs (médiane de chaque heure)')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: '7 jours' }))
-    expect(screen.getByRole('button', { name: '7 jours' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(screen.getByRole('radio', { name: '7 jours' }))
+    expect(screen.getByRole('radio', { name: '7 jours' }).getAttribute('aria-checked')).toBe('true')
     expect(screen.getAllByRole('group', { name: /sur 7 jours/ })).toHaveLength(3)
     expect(screen.getAllByText('Il y a 7 jours')).toHaveLength(3)
     expect(screen.getByText('Voir les valeurs (médiane de chaque jour)')).toBeTruthy()

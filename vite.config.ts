@@ -6,6 +6,8 @@ import { defineConfig } from 'vite'
 export default defineConfig({
   // chemins relatifs : la page marche à l'adresse statut.aprenio.fr comme sous aprenio.github.io/aprenio-statut/
   base: './',
+  // les pièces de src/components/ui se nomment comme dans la plateforme
+  resolve: { alias: { '@': '/src' } },
   plugins: [react(), tailwindcss()],
   // la page construite est gardée dans le dépôt (site/) : la sonde la publie toutes les 5 minutes avec statut.json
   build: { outDir: 'site', emptyOutDir: true },

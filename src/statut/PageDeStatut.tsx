@@ -1,17 +1,29 @@
 /* =====================================================================
-   ÉTAT DES SERVICES : une carte qui montre l'état actuel de chaque service et sa disponibilité jour par jour sur
-   90 jours (une barre par jour, de J-89 à aujourd'hui ; 60 ou 30 jours quand la rangée est étroite). Infobulle au
-   survol, au toucher ou au clavier : la date, la disponibilité du jour et ses incidents (titre et durée). Sous les
-   barres : « Il y a 90 jours », la disponibilité de la période, « Aujourd'hui ». Les données se mettent à jour toutes
-   les 30 secondes sans recharger la page (useStatut) ; elles viennent d'un « chargeur » : chargeurApi() pour
-   GET /api/status, chargeurDemo() pour des données fictives.
+   ÉTAT DES SERVICES, avec les pièces de Dice UI (demande du 25/12/2026 : les mêmes que la
+   plateforme) : un bandeau dit d'abord si tout va bien (Banner), trois chiffres résument la période (Stat), puis
+   chaque service avec sa pastille (Status) et sa disponibilité jour par jour sur 90 jours (une barre par jour, de J-89 à
+   aujourd'hui ; 60 ou 30 jours quand la rangée est étroite), l'historique des incidents en frise (Timeline) et la
+   disponibilité mois par mois.
+   Infobulle au survol, au toucher ou au clavier : la date, la disponibilité du jour et ses incidents (titre et durée).
+   Les données se mettent à jour toutes les 30 secondes sans recharger la page (useStatut) ; elles viennent d'un
+   « chargeur » : chargeurApi() pour GET /api/status, chargeurDemo() pour des données fictives.
    Accessibilité : une seule tabulation par rangée de barres (flèches, Origine, Fin, Page précédente et suivante),
    chaque barre se lit en entier, les changements d'état sont annoncés, l'historique des incidents existe en texte,
-   les états ont une icône et un texte en couleur contrastée (AA), les animations respectent « réduire les animations ».
-   Couleurs : jetons de la plateforme Aprenio (surface, bord, texte, doux, ok, alerte, danger…) + barre-ok,
-   barre-mineur, barre-majeur, barre-vide (voir src/index.css).
+   les états ont un texte en couleur contrastée (AA), les animations respectent « réduire les animations ».
    ===================================================================== */
+import { cn } from 'cn'
+import { Activity, CalendarCheck, CircleCheck, CircleX, Hourglass, RefreshCw, TriangleAlert, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { Etat, type Ton } from '@/components/etat'
+import { LogoAprenio } from '@/components/logo'
+import { Banner, BannerContent, BannerDescription, BannerIcon, BannerTitle } from '@/components/ui/banner'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { RelativeTimeCard } from '@/components/ui/relative-time-card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Stat, StatDescription, StatIndicator, StatLabel, StatValue } from '@/components/ui/stat'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Timeline, TimelineConnector, TimelineContent, TimelineDescription, TimelineDot, TimelineHeader, TimelineItem, TimelineTime, TimelineTitle } from '@/components/ui/timeline'
 import type { Chargeur } from './api'
 import {
   ECART_BARRES,
@@ -19,20 +31,25 @@ import {
   LIBELLE_ETAT,
   LIBELLE_NIVEAU,
   NB_JOURS,
+  chiffresPeriode,
   dateLocale,
-  depuis,
   descriptionJour,
   detailIncident,
   disponibiliteGlobale,
+  dureeMinutes,
   etatActuel,
   fenetreDeJours,
+  formatAnciennete,
   formatDateCourte,
   formatDateLongue,
+  formatDuree,
   formatHeure,
   formatMois,
+  formatMoisCourt,
   formatPeriode,
   formatPourcentage,
   historiqueIncidents,
+  incidentsEnCours,
   nbJoursPourLargeur,
   niveauDuJour,
   resumeGlobal,
@@ -49,50 +66,56 @@ import {
 import { useStatut } from './useStatut'
 
 const BARRE: Readonly<Record<NiveauJour, string>> = { ok: 'bg-barre-ok', mineur: 'bg-barre-mineur', majeur: 'bg-barre-majeur', maintenance: 'bg-barre-maintenance', inconnu: 'bg-barre-vide' }
-const TEXTE_ETAT: Readonly<Record<EtatService, string>> = { operationnel: 'text-ok', degrade: 'text-alerte', panne: 'text-danger', maintenance: 'text-info' }
-const FOND_ETAT: Readonly<Record<EtatService, string>> = { operationnel: 'bg-ok-doux', degrade: 'bg-alerte-doux', panne: 'bg-danger-doux', maintenance: 'bg-info-doux' }
-const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent'
+const TON: Readonly<Record<EtatService, Ton>> = { operationnel: 'ok', degrade: 'alerte', panne: 'danger', maintenance: 'info' }
+const BANDEAU = { operationnel: 'success', degrade: 'warning', panne: 'destructive', maintenance: 'info' } as const
+const ICONE_ETAT: Readonly<Record<EtatService, LucideIcon>> = { operationnel: CircleCheck, degrade: TriangleAlert, panne: CircleX, maintenance: Wrench }
+const FOCUS = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring'
 
 export interface PropsPageDeStatut {
   /** d'où viennent les données : chargeurApi() pour GET /api/status, chargeurDemo() pour essayer */
   charger: Chargeur
-  titre?: string
-  /** 1 quand la carte est le contenu principal de la page : son titre devient le h1 */
-  niveauTitre?: 1 | 2
   /** rafraîchissement automatique, en millisecondes (30 secondes par défaut) */
   intervalleMs?: number
+  /** entre les services et l'historique : la carte des temps de réponse */
+  children?: ReactNode
 }
 
-export function PageDeStatut({ charger, titre = 'État des services', niveauTitre = 2, intervalleMs = INTERVALLE_MS }: PropsPageDeStatut) {
+export function PageDeStatut({ charger, intervalleMs = INTERVALLE_MS, children }: PropsPageDeStatut) {
   const { donnees, misAJourLe, erreur, chargement, actualiser } = useStatut(charger, intervalleMs)
-  const idTitre = useId()
   const annonce = useAnnonce(donnees)
-  const Titre = niveauTitre === 1 ? 'h1' : 'h2'
   const maintenant = misAJourLe ?? Date.now()
 
   return (
-    <section aria-labelledby={idTitre} className="rounded-xl border border-bord bg-surface text-texte">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 pt-4 sm:px-6 sm:pt-5">
-        <Titre id={idTitre} className="text-lg font-semibold tracking-tight text-balance">
-          {titre}
-        </Titre>
+    <>
+      <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+        <div className="flex items-center gap-3">
+          <LogoAprenio className="size-11" />
+          <div>
+            <p className="text-sm font-medium text-muted-foreground">Aprenio</p>
+            <h1 className="text-2xl leading-tight font-semibold tracking-tight">État des services</h1>
+          </div>
+        </div>
         <IndicateurMiseAJour verifieLe={donnees ? Date.parse(donnees.genereLe) : null} erreur={erreur} chargement={chargement} intervalleMs={intervalleMs} onActualiser={actualiser} />
-      </div>
+      </header>
 
       {donnees ? (
         <>
-          <Resume services={donnees.services} />
-          <Annonces annonces={donnees.annonces ?? []} services={donnees.services} />
-          <ul aria-label="Services" className="mt-2 divide-y divide-bord">
-            {donnees.services.map((s) => (
-              <LigneService key={s.id} service={s} maintenant={maintenant} niveauTitre={niveauTitre} />
-            ))}
-          </ul>
-          <div className="flex flex-col gap-4 border-t border-bord px-4 py-4 sm:px-6">
-            <Legende />
-            <Historique services={donnees.services} maintenant={maintenant} />
-            <RapportsMensuels rapports={donnees.rapports ?? []} objectif={donnees.objectif} />
+          <div className="flex flex-col gap-2">
+            <Resume services={donnees.services} maintenant={maintenant} />
+            <Annonces annonces={donnees.annonces ?? []} services={donnees.services} />
           </div>
+          <Chiffres services={donnees.services} maintenant={maintenant} />
+          <Bloc titre="Services">
+            <ul aria-label="Services" className="-my-1 divide-y">
+              {donnees.services.map((s) => (
+                <LigneService key={s.id} service={s} maintenant={maintenant} />
+              ))}
+            </ul>
+            <Legende />
+          </Bloc>
+          {children}
+          <Historique services={donnees.services} maintenant={maintenant} />
+          <RapportsMensuels rapports={donnees.rapports ?? []} objectif={donnees.objectif} />
         </>
       ) : erreur ? (
         <EchecChargement erreur={erreur} onReessayer={actualiser} />
@@ -103,29 +126,165 @@ export function PageDeStatut({ charger, titre = 'État des services', niveauTitr
       <p className="sr-only" aria-live="polite">
         {annonce}
       </p>
+    </>
+  )
+}
+
+/** Une carte et son titre. Rien n'y est coupé : l'infobulle d'une barre peut en dépasser. */
+export function Bloc({ titre, compte, action, children }: { titre: string; compte?: number; action?: ReactNode; children: ReactNode }) {
+  const id = useId()
+  return (
+    <section aria-labelledby={id}>
+      <Card className="overflow-visible sm:[--card-spacing:--spacing(5)]">
+        <CardHeader className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <CardTitle>
+            <h2 id={id}>
+              {titre}
+              {compte !== undefined && <span className="font-normal text-muted-foreground tabular-nums"> ({compte})</span>}
+            </h2>
+          </CardTitle>
+          {action}
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">{children}</CardContent>
+      </Card>
     </section>
   )
 }
 
+/* ---------- en tête : la fraîcheur, le bandeau, les annonces, les chiffres ---------- */
+
+/** Au-delà, la dernière vérification est trop ancienne : elle passe à l'orange. */
+const VERIFICATION_ANCIENNE_MS = 20 * 60_000
+
+/** L'heure de la dernière vérification des services (genereLe des données), pas celle de la lecture de la page. */
+function IndicateurMiseAJour({ verifieLe, erreur, chargement, intervalleMs, onActualiser }: { verifieLe: number | null; erreur: string | null; chargement: boolean; intervalleMs: number; onActualiser: () => void }) {
+  const maintenant = useHorloge(15_000)
+  const ancienne = verifieLe !== null && maintenant - verifieLe > VERIFICATION_ANCIENNE_MS
+  return (
+    <div className="flex items-center gap-1 text-sm text-muted-foreground">
+      {verifieLe === null ? (
+        <span>{erreur ? 'Échec du chargement' : 'Chargement…'}</span>
+      ) : erreur ? (
+        <Etat ton="alerte">Mise à jour impossible, nouvel essai dans {Math.round(intervalleMs / 1000)}&nbsp;s</Etat>
+      ) : (
+        <span className={cn(ancienne && 'text-alerte')}>
+          Vérifié <RelativeTimeCard date={verifieLe} updateInterval={15_000} align="end" className="rounded-sm text-inherit" />
+        </span>
+      )}
+      <Button variant="ghost" size="icon-sm" onClick={onActualiser} aria-label="Actualiser maintenant" title="Actualiser maintenant">
+        <RefreshCw aria-hidden="true" className={cn('size-3.5', chargement && 'motion-safe:animate-spin')} />
+      </Button>
+    </div>
+  )
+}
+
+/** Tout va bien, ou non : l'état le plus grave ; et ce qui se passe en ce moment, avec le dernier message de l'équipe. */
+function Resume({ services, maintenant }: { services: readonly Service[]; maintenant: number }) {
+  const { etat, texte } = resumeGlobal(services)
+  const Icone = ICONE_ETAT[etat]
+  const enCours = incidentsEnCours(services)
+  return (
+    // le changement d'état est déjà annoncé, service par service, par useAnnonce : le bandeau ne le redit pas
+    <Banner variant={BANDEAU[etat]} role={undefined} aria-live="off" className="items-start gap-3 rounded-xl border border-foreground/10 px-4 py-3.5">
+      <BannerIcon className="mt-0.5 [&>svg]:size-5">
+        <Icone aria-hidden="true" />
+      </BannerIcon>
+      <BannerContent>
+        <BannerTitle className="text-base leading-snug">{texte}</BannerTitle>
+        {enCours.map(({ service, incident }) => (
+          <BannerDescription key={`${service}/${incident.id}`} className="text-sm">
+            {enCours.length > 1 ? `${service} : ` : ''}
+            {incident.titre}, depuis {formatDuree(dureeMinutes(incident, maintenant))}.{incident.messages?.length ? ` ${incident.messages.at(-1)?.texte}` : ''}
+          </BannerDescription>
+        ))}
+      </BannerContent>
+    </Banner>
+  )
+}
+
+/** Les maintenances en cours ou prévues, sous le bandeau : la période, les services, le message de l'équipe. */
+function Annonces({ annonces, services }: { annonces: readonly Annonce[]; services: readonly Service[] }) {
+  if (!annonces.length) return null
+  return (
+    <ul aria-label="Maintenances annoncées" className="flex flex-col gap-2">
+      {annonces.map((a) => {
+        const noms = a.services.map((id) => services.find((s) => s.id === id)?.nom).filter(Boolean)
+        const enCours = Date.parse(a.debut) <= Date.now()
+        return (
+          <li key={a.id}>
+            <Banner variant="info" role={undefined} aria-live="off" className="items-start gap-3 rounded-xl border border-foreground/10 px-4 py-3">
+              <BannerIcon className="mt-0.5">
+                <Wrench aria-hidden="true" />
+              </BannerIcon>
+              <BannerContent>
+                <BannerTitle className="leading-snug">
+                  {enCours ? `Maintenance en cours jusqu’à ${formatHeure(a.fin)}` : `Maintenance prévue ${formatPeriode(a.debut, a.fin)}`}
+                  {noms.length ? <span className="font-normal opacity-80"> · {noms.join(', ')}</span> : null}
+                </BannerTitle>
+                <BannerDescription className="text-sm">{a.message || a.titre}</BannerDescription>
+              </BannerContent>
+            </Banner>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+/** La période en trois chiffres : la disponibilité, les incidents, et depuis quand il n'y en a plus. */
+function Chiffres({ services, maintenant }: { services: readonly Service[]; maintenant: number }) {
+  const { disponibilite, depuis, incidents, dernier } = chiffresPeriode(services)
+  const enCours = incidentsEnCours(services)[0]
+  const periode = depuis === null ? `sur les ${NB_JOURS} derniers jours` : `depuis le ${formatDateCourte(depuis)}`
+  const calme = dernier?.incident.fin ? Date.parse(dernier.incident.fin) : depuis ? Date.parse(`${depuis}T00:00:00`) : null
+  return (
+    <div role="group" aria-label="La période en bref" className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <Chiffre titre="Disponibilité" valeur={disponibilite === null ? '—' : formatPourcentage(disponibilite)} detail={disponibilite === null ? 'aucune mesure pour l’instant' : `en moyenne, ${periode}`} Icone={Activity} ton="success" className="max-sm:col-span-2" />
+      <Chiffre titre="Incidents" valeur={String(incidents)} detail={periode} Icone={TriangleAlert} ton={incidents ? 'warning' : 'default'} />
+      {enCours ? (
+        <Chiffre titre="Incident en cours" valeur={formatDuree(dureeMinutes(enCours.incident, maintenant))} detail={enCours.service} Icone={Hourglass} ton="error" />
+      ) : (
+        <Chiffre
+          titre="Sans incident"
+          valeur={calme === null ? `${NB_JOURS} jours` : formatAnciennete(Math.max(0, maintenant - calme) / 60_000)}
+          detail={dernier ? `le dernier : ${dernier.service}` : 'depuis le début du suivi'}
+          Icone={CalendarCheck}
+          ton="info"
+        />
+      )}
+    </div>
+  )
+}
+
+const Chiffre = ({ titre, valeur, detail, Icone, ton, className }: { titre: string; valeur: string; detail: string; Icone: LucideIcon; ton: 'success' | 'warning' | 'error' | 'info' | 'default'; className?: string }) => (
+  // sur téléphone, sans dessin : le mot, le chiffre et sa précision l'un sous l'autre
+  <Stat className={cn('content-start rounded-xl border-0 px-4 py-3.5 shadow-none ring-1 ring-foreground/10 max-sm:**:data-[slot=stat-label]:col-span-2 max-sm:**:data-[slot=stat-value]:col-span-2', className)}>
+    <StatLabel>{titre}</StatLabel>
+    <StatIndicator variant="icon" color={ton} aria-hidden="true" className="max-sm:hidden">
+      <Icone />
+    </StatIndicator>
+    <StatValue className="tabular-nums">{valeur}</StatValue>
+    <StatDescription>{detail}</StatDescription>
+  </Stat>
+)
+
 /* ---------- un service ---------- */
 
-function LigneService({ service, maintenant, niveauTitre }: { service: Service; maintenant: number; niveauTitre: 1 | 2 }) {
+function LigneService({ service, maintenant }: { service: Service; maintenant: number }) {
   const [rangee, nb] = useNbJours()
   const jours = fenetreDeJours(service.jours, nb, dateLocale(maintenant))
   const etat = etatActuel(service)
-  const TitreService = niveauTitre === 1 ? 'h2' : 'h3'
   return (
-    <li className="px-4 py-4 sm:px-6">
+    <li className="py-4 first:pt-1 last:pb-1">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           {/* les noms peuvent être longs (« Envois des e-mails et des documents ») : ils passent à la ligne sur téléphone */}
-          <TitreService className="font-medium text-pretty">{service.nom}</TitreService>
-          {service.description ? <p className="mt-0.5 text-xs text-pretty text-doux">{service.description}</p> : null}
+          <h3 className="text-[0.9375rem] font-medium text-pretty">{service.nom}</h3>
+          {service.description ? <p className="mt-0.5 text-xs text-pretty text-muted-foreground">{service.description}</p> : null}
         </div>
-        <span className={`mt-0.5 inline-flex shrink-0 items-center gap-1.5 text-sm font-medium ${TEXTE_ETAT[etat]}`}>
-          <IconeEtat etat={etat} />
+        <Etat ton={TON[etat]} vif={etat !== 'operationnel'}>
           {LIBELLE_ETAT[etat]}
-        </span>
+        </Etat>
       </div>
       <div ref={rangee} className="@container mt-3">
         <Barres jours={jours} nomService={service.nom} maintenant={maintenant} />
@@ -222,7 +381,7 @@ function Barres({ jours, nomService, maintenant }: { jours: Jour[]; nomService: 
             onPointerEnter={() => setSurvol(i)}
             onFocus={() => choisir(i)}
             onClick={() => choisir(i)}
-            className={`min-w-0 flex-1 cursor-pointer rounded-[2px] ${BARRE[niveauDuJour(j)]} hover:opacity-70 motion-safe:transition-opacity ${index === i ? 'opacity-70' : ''} ${FOCUS}`}
+            className={cn('min-w-0 flex-1 rounded-[3px] hover:opacity-70 motion-safe:transition-opacity', BARRE[niveauDuJour(j)], index === i && 'opacity-70', FOCUS)}
           />
         ))}
       </div>
@@ -253,36 +412,36 @@ function Infobulle({ jour, index, total, zone, maintenant }: { jour: Jour; index
       ref={boite}
       data-infobulle=""
       aria-hidden="true"
-      className="pointer-events-none absolute top-full z-20 mt-2.5 w-72 max-w-full rounded-lg border border-bord bg-surface p-3 text-sm shadow-flottante"
+      className="pointer-events-none absolute top-full z-20 mt-2.5 w-72 max-w-full rounded-lg border bg-popover p-3 text-sm text-popover-foreground shadow-lg"
       style={{ left: place?.gauche ?? 0, visibility: place ? 'visible' : 'hidden' }}
     >
-      <span className="absolute -top-[6px] size-2.5 rotate-45 border-t border-l border-bord bg-surface" style={{ left: (place?.fleche ?? 0) - 5 }} />
-      <p className="font-semibold">{formatDateLongue(jour.date)}</p>
-      <p className="mt-0.5 text-doux">
+      <span className="absolute -top-[6px] size-2.5 rotate-45 border-t border-l bg-popover" style={{ left: (place?.fleche ?? 0) - 5 }} />
+      <p className="font-medium">{formatDateLongue(jour.date)}</p>
+      <p className="mt-0.5 text-muted-foreground">
         {jour.disponibilite === null ? (
           'Aucune donnée disponible'
         ) : (
           <>
-            Disponibilité : <span className="font-medium text-texte tabular-nums">{formatPourcentage(jour.disponibilite)}</span>
+            Disponibilité : <span className="font-medium text-foreground tabular-nums">{formatPourcentage(jour.disponibilite)}</span>
           </>
         )}
       </p>
       {jour.incidents.length > 0 ? (
-        <ul className="mt-2.5 flex flex-col gap-2 border-t border-bord pt-2.5">
+        <ul className="mt-2.5 flex flex-col gap-2 border-t pt-2.5">
           {jour.incidents.map((i) => (
             <li key={i.id} className="flex gap-2">
               <IconeGravite gravite={i.gravite} className="mt-0.5" />
               <div className="min-w-0">
                 <p className="leading-snug font-medium">{i.titre}</p>
-                <p className="text-xs text-doux">{detailIncident(i, maintenant)}</p>
+                <p className="text-xs text-muted-foreground">{detailIncident(i, maintenant)}</p>
                 <Messages incident={i} resume />
               </div>
             </li>
           ))}
         </ul>
       ) : jour.disponibilite !== null ? (
-        <p className="mt-2.5 flex items-center gap-1.5 border-t border-bord pt-2.5 text-doux">
-          <IconeEtat etat="operationnel" className="text-ok" />
+        <p className="mt-2.5 flex items-center gap-1.5 border-t pt-2.5 text-muted-foreground">
+          <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-ok" />
           Aucun incident signalé
         </p>
       ) : null}
@@ -293,93 +452,39 @@ function Infobulle({ jour, index, total, zone, maintenant }: { jour: Jour; index
 /** Sous les barres : « Il y a 90 jours », la disponibilité de la période, « Aujourd'hui », reliés par un filet. */
 function Pied({ nb, disponibilite }: { nb: number; disponibilite: number | null }) {
   return (
-    <div className="mt-2 flex items-center gap-2 text-xs text-doux @md:gap-3">
+    <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground @md:gap-3">
       <span className="shrink-0">Il y a {nb} jours</span>
-      <span aria-hidden="true" className="h-px min-w-2 flex-1 bg-bord" />
+      <span aria-hidden="true" className="h-px min-w-2 flex-1 bg-border" />
       <span className="shrink-0 tabular-nums">
         {disponibilite === null ? (
           'Aucune donnée'
         ) : (
           <>
-            <span className="font-medium text-texte">{formatPourcentage(disponibilite)}</span>
+            <span className="font-medium text-foreground">{formatPourcentage(disponibilite)}</span>
             <span className="@max-md:sr-only"> de disponibilité</span>
           </>
         )}
       </span>
-      <span aria-hidden="true" className="h-px min-w-2 flex-1 bg-bord" />
+      <span aria-hidden="true" className="h-px min-w-2 flex-1 bg-border" />
       <span className="shrink-0">Aujourd’hui</span>
     </div>
   )
 }
 
-/* ---------- en-tête, résumé, légende, historique ---------- */
-
-/** Au-delà, la dernière vérification est trop ancienne : le point passe à l'orange. */
-const VERIFICATION_ANCIENNE_MS = 20 * 60_000
-
-/** L'heure de la dernière vérification des services (genereLe des données), pas celle de la lecture de la page. */
-function IndicateurMiseAJour({ verifieLe, erreur, chargement, intervalleMs, onActualiser }: { verifieLe: number | null; erreur: string | null; chargement: boolean; intervalleMs: number; onActualiser: () => void }) {
-  const maintenant = useHorloge(1000)
-  const alerte = erreur !== null || (verifieLe !== null && maintenant - verifieLe > VERIFICATION_ANCIENNE_MS)
+function Legende() {
   return (
-    <div className="flex items-center gap-1.5 text-xs text-doux">
-      <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${alerte ? 'bg-barre-mineur' : 'bg-barre-ok'} ${chargement ? 'motion-safe:animate-pulse' : ''}`} />
-      {verifieLe === null ? (
-        <span>{erreur ? 'Échec du chargement' : 'Chargement…'}</span>
-      ) : erreur ? (
-        <span>Mise à jour impossible, nouvel essai dans {Math.round(intervalleMs / 1000)}&nbsp;s</span>
-      ) : (
-        <span>
-          Vérifié{' '}
-          <time dateTime={new Date(verifieLe).toISOString()} title={`Dernière vérification à ${new Date(verifieLe).toLocaleTimeString('fr-FR')}`}>
-            {depuis(verifieLe, maintenant)}
-          </time>
-        </span>
-      )}
-      <button type="button" onClick={onActualiser} aria-label="Actualiser maintenant" title="Actualiser maintenant" className={`-my-1 grid size-7 cursor-pointer place-items-center rounded-md hover:bg-surface-2 hover:text-texte ${FOCUS}`}>
-        <Icone taille="size-3.5">
-          <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-          <path d="M21 3v6h-6" />
-        </Icone>
-      </button>
-    </div>
-  )
-}
-
-function Resume({ services }: { services: readonly Service[] }) {
-  const { etat, texte } = resumeGlobal(services)
-  return (
-    <p className={`mx-4 mt-4 flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium sm:mx-6 ${FOND_ETAT[etat]}`}>
-      <IconeEtat etat={etat} className={TEXTE_ETAT[etat]} />
-      {texte}
-    </p>
-  )
-}
-
-/** Les maintenances en cours ou prévues, sous le résumé : la période, les services, le message de l'équipe. */
-function Annonces({ annonces, services }: { annonces: readonly Annonce[]; services: readonly Service[] }) {
-  if (!annonces.length) return null
-  return (
-    <ul aria-label="Maintenances annoncées" className="mx-4 mt-2 flex flex-col gap-2 sm:mx-6">
-      {annonces.map((a) => {
-        const noms = a.services.map((id) => services.find((s) => s.id === id)?.nom).filter(Boolean)
-        const enCours = Date.parse(a.debut) <= Date.now()
-        return (
-          <li key={a.id} className="flex gap-2 rounded-lg bg-info-doux px-3 py-2.5 text-sm">
-            <IconeEtat etat="maintenance" className="mt-0.5 text-info" />
-            <div className="min-w-0">
-              <p className="font-medium">
-                {enCours ? `Maintenance en cours jusqu’à ${formatHeure(a.fin)}` : `Maintenance prévue ${formatPeriode(a.debut, a.fin)}`}
-                {noms.length ? <span className="font-normal text-doux"> · {noms.join(', ')}</span> : null}
-              </p>
-              <p className="text-doux">{a.message || a.titre}</p>
-            </div>
-          </li>
-        )
-      })}
+    <ul aria-label="Légende des barres" className="flex flex-wrap gap-x-4 gap-y-1.5 border-t pt-4 text-xs text-muted-foreground">
+      {(['ok', 'mineur', 'majeur', 'maintenance', 'inconnu'] as const).map((n) => (
+        <li key={n} className="flex items-center gap-1.5">
+          <span aria-hidden="true" className={cn('size-2.5 rounded-[3px]', BARRE[n])} />
+          {LIBELLE_NIVEAU[n]}
+        </li>
+      ))}
     </ul>
   )
 }
+
+/* ---------- l'historique, les mois ---------- */
 
 /** Les messages de l'équipe sur un incident (dans l'infobulle : le dernier, sur trois lignes au plus). */
 function Messages({ incident, resume = false }: { incident: Incident; resume?: boolean }) {
@@ -388,143 +493,149 @@ function Messages({ incident, resume = false }: { incident: Incident; resume?: b
   return (
     <>
       {(resume ? messages.slice(-1) : messages).map((m) => (
-        <p key={`${m.t}-${m.texte.slice(0, 12)}`} className={`mt-1 text-xs leading-snug ${resume ? 'line-clamp-3' : ''}`}>
+        <p key={`${m.t}-${m.texte.slice(0, 12)}`} className={cn('mt-1 leading-snug', resume ? 'line-clamp-3 text-xs' : 'rounded-lg bg-muted px-3 py-2 text-sm')}>
           <span className="font-medium">{incident.gravite === 'maintenance' ? 'Message' : 'Message de l’équipe'}</span>
-          {incident.gravite === 'maintenance' ? null : <span className="text-doux"> ({formatHeure(m.t)})</span>} : {m.texte}
+          {incident.gravite === 'maintenance' ? null : <span className="text-muted-foreground"> ({formatHeure(m.t)})</span>} : {m.texte}
         </p>
       ))}
     </>
   )
 }
 
-function Legende() {
-  return (
-    <ul aria-label="Légende des barres" className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-doux">
-      {(['ok', 'mineur', 'majeur', 'maintenance', 'inconnu'] as const).map((n) => (
-        <li key={n} className="flex items-center gap-1.5">
-          <span aria-hidden="true" className={`size-2.5 rounded-[2px] ${BARRE[n]}`} />
-          {LIBELLE_NIVEAU[n]}
-        </li>
-      ))}
-    </ul>
-  )
-}
+/** Ce qui se voit d'abord ; le reste vient d'un clic. */
+const INCIDENTS_VISIBLES = 5
 
 function Historique({ services, maintenant }: { services: readonly Service[]; maintenant: number }) {
   const liste = historiqueIncidents(services)
+  const [tout, setTout] = useState(false)
+  const reste = liste.length - INCIDENTS_VISIBLES
+  const visibles = tout ? liste : liste.slice(0, INCIDENTS_VISIBLES)
   return (
-    <details className="group">
-      <summary className={`flex w-fit cursor-pointer list-none items-center gap-1.5 rounded text-sm font-medium text-doux hover:text-texte [&::-webkit-details-marker]:hidden ${FOCUS}`}>
-        <Icone taille="size-3.5" className="group-open:rotate-90 motion-safe:transition-transform">
-          <path d="m9 18 6-6-6-6" />
-        </Icone>
-        Historique des incidents ({liste.length})
-      </summary>
+    <Bloc titre="Historique des incidents" compte={liste.length}>
       {liste.length ? (
-        <ul className="mt-3 flex flex-col gap-3">
-          {liste.map(({ service, date, incident }) => (
-            <li key={`${service}/${incident.id}`} className="flex gap-2.5 text-sm">
-              <IconeGravite gravite={incident.gravite} className="mt-0.5" />
-              <div className="min-w-0">
-                <p className="leading-snug font-medium">{incident.titre}</p>
-                <p className="text-xs text-doux">
-                  {service} · <time dateTime={date}>{formatDateCourte(date)}</time> · {detailIncident(incident, maintenant)}
-                </p>
+        <Timeline aria-label="Incidents, du plus récent au plus ancien" className="[--timeline-dot-size:1.75rem]">
+          {visibles.map(({ service, date, incident }) => (
+            <TimelineItem key={`${service}/${incident.id}`} className="pb-0">
+              <TimelineDot className="border-0 bg-muted">
+                <IconeGravite gravite={incident.gravite} />
+              </TimelineDot>
+              <TimelineConnector className="top-8 h-[calc(100%-0.75rem)] w-px" />
+              <TimelineContent className="min-w-0">
+                <TimelineHeader className="gap-0.5">
+                  <TimelineTime dateTime={date}>{formatDateCourte(date)}</TimelineTime>
+                  <TimelineTitle className="text-sm leading-snug">{incident.titre}</TimelineTitle>
+                </TimelineHeader>
+                <TimelineDescription className="mt-0.5 text-xs">
+                  {service} · {detailIncident(incident, maintenant)}
+                </TimelineDescription>
                 <Messages incident={incident} />
-              </div>
-            </li>
+              </TimelineContent>
+            </TimelineItem>
           ))}
-        </ul>
+        </Timeline>
       ) : (
-        <p className="mt-2 text-sm text-doux">Aucun incident sur la période.</p>
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-ok" />
+          Aucun incident sur la période.
+        </p>
       )}
-    </details>
+      {reste > 0 && (
+        <Button variant="outline" size="sm" className="w-fit" aria-expanded={tout} onClick={() => setTout(!tout)}>
+          {tout ? 'Voir moins' : reste === 1 ? 'Voir l’autre incident' : `Voir les ${reste} autres`}
+        </Button>
+      )}
+    </Bloc>
   )
 }
 
-/** La disponibilité mois par mois (le mois en cours compris), « sous l'objectif » quand l'engagement n'est pas tenu. */
+/** La disponibilité mois par mois (le mois en cours compris), « sous l'objectif » quand l'engagement n'est pas tenu :
+    un service par ligne, pour suivre chacun d'un mois à l'autre. */
 function RapportsMensuels({ rapports, objectif }: { rapports: readonly RapportMois[]; objectif?: number }) {
   if (!rapports.length) return null
-  const colonnes = [...new Map(rapports.flatMap((r) => r.services.map((s) => [s.id, s.nom] as const))).entries()]
+  const services = [...new Map(rapports.flatMap((r) => r.services.map((s) => [s.id, s.nom] as const))).entries()]
   return (
-    <details className="group">
-      <summary className={`flex w-fit cursor-pointer list-none items-center gap-1.5 rounded text-sm font-medium text-doux hover:text-texte [&::-webkit-details-marker]:hidden ${FOCUS}`}>
-        <Icone taille="size-3.5" className="group-open:rotate-90 motion-safe:transition-transform">
-          <path d="m9 18 6-6-6-6" />
-        </Icone>
-        Disponibilité mois par mois
-      </summary>
-      <div className="mt-3 overflow-x-auto">
-        <table className="w-full text-left text-xs tabular-nums">
-          <thead>
-            <tr className="text-doux">
-              <th scope="col" className="py-1 pr-3 font-medium">
-                Mois
-              </th>
-              {colonnes.map(([id, nom]) => (
-                <th key={id} scope="col" className="py-1 pr-3 font-medium">
-                  {nom}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-bord">
+    <Bloc titre="Disponibilité mois par mois">
+      <Table className="tabular-nums [&_tr>*:first-child]:pl-0 [&_tr>*:last-child]:pr-0">
+        <TableHeader>
+          <TableRow className="hover:bg-transparent">
+            <TableHead scope="col" className="h-8 text-muted-foreground">
+              Service
+            </TableHead>
             {rapports.map((r) => (
-              <tr key={r.mois}>
-                <th scope="row" className="py-1.5 pr-3 font-normal whitespace-nowrap">
-                  {formatMois(r.mois)}
-                  {r.enCours ? <span className="text-doux"> (en cours)</span> : null}
-                </th>
-                {colonnes.map(([id]) => {
-                  const s = r.services.find((x) => x.id === id)
-                  const sous = s?.disponibilite != null && objectif !== undefined && s.disponibilite < objectif
-                  return (
-                    <td key={id} className="py-1.5 pr-3 whitespace-nowrap">
-                      {s?.disponibilite != null ? formatPourcentage(s.disponibilite) : '—'}
-                      {sous ? <span className="text-alerte"> · sous l’objectif</span> : null}
-                      {s?.incidents ? <span className="text-doux"> · {s.incidents === 1 ? '1 incident' : `${s.incidents} incidents`}</span> : null}
-                    </td>
-                  )
-                })}
-              </tr>
+              <TableHead key={r.mois} scope="col" className="h-8 text-right text-muted-foreground">
+                <span className="max-sm:sr-only">{formatMois(r.mois)}</span>
+                <span aria-hidden="true" className="sm:hidden">
+                  {formatMoisCourt(r.mois)}
+                </span>
+                {r.enCours ? <span className="block text-xs font-normal">(en cours)</span> : null}
+              </TableHead>
             ))}
-          </tbody>
-        </table>
-        {objectif !== undefined && <p className="mt-2 text-xs text-doux">Objectif : {String(objectif).replace('.', ',')}&nbsp;% de disponibilité par service et par mois.</p>}
-      </div>
-    </details>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {services.map(([id, nom]) => (
+            <TableRow key={id} className="hover:bg-transparent">
+              <TableHead scope="row" className="h-auto min-w-28 py-2 align-top whitespace-normal sm:min-w-36">
+                {nom}
+              </TableHead>
+              {rapports.map((r) => {
+                const s = r.services.find((x) => x.id === id)
+                const sous = s?.disponibilite != null && objectif !== undefined && s.disponibilite < objectif
+                return (
+                  <TableCell key={r.mois} className="text-right align-top">
+                    <span className={cn(sous && 'font-medium text-alerte')}>{s?.disponibilite != null ? formatPourcentage(s.disponibilite) : '—'}</span>
+                    {sous ? <span className="block text-xs text-alerte">sous l’objectif</span> : null}
+                    {s?.incidents ? <span className="block text-xs text-muted-foreground">{s.incidents === 1 ? '1 incident' : `${s.incidents} incidents`}</span> : null}
+                  </TableCell>
+                )
+              })}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {objectif !== undefined && <p className="text-xs text-muted-foreground">Objectif : {String(objectif).replace('.', ',')}&nbsp;% de disponibilité par service et par mois.</p>}
+    </Bloc>
   )
 }
+
+/* ---------- pas encore de données ---------- */
 
 function EchecChargement({ erreur, onReessayer }: { erreur: string; onReessayer: () => void }) {
   return (
-    <div role="alert" className="flex flex-col items-start gap-3 px-4 py-6 sm:px-6">
-      <p className="text-sm">
-        Impossible d’afficher l’état des services. <span className="text-doux">{erreur}</span>
-      </p>
-      <button type="button" onClick={onReessayer} className={`cursor-pointer rounded-md border border-bord px-3 py-1.5 text-sm font-medium hover:bg-surface-2 ${FOCUS}`}>
-        Réessayer
-      </button>
-    </div>
+    <Banner variant="destructive" role="alert" className="items-start gap-3 rounded-xl border border-foreground/10 px-4 py-3.5">
+      <BannerIcon className="mt-0.5 [&>svg]:size-5">
+        <CircleX aria-hidden="true" />
+      </BannerIcon>
+      <BannerContent className="gap-2.5">
+        <div>
+          <BannerTitle className="text-base leading-snug">Impossible d’afficher l’état des services.</BannerTitle>
+          <BannerDescription className="mt-0.5 text-sm">{erreur}</BannerDescription>
+        </div>
+        <Button variant="outline" size="sm" className="w-fit text-foreground" onClick={onReessayer}>
+          Réessayer
+        </Button>
+      </BannerContent>
+    </Banner>
   )
 }
 
 function Squelette() {
   return (
-    <div aria-hidden="true" className="flex flex-col gap-6 px-4 py-6 sm:px-6">
-      {[0, 1, 2].map((k) => (
-        <div key={k} className="flex flex-col gap-3">
-          <div className="h-4 w-36 rounded bg-surface-2" />
-          <div className="h-9 rounded bg-surface-2 motion-safe:animate-pulse" />
-        </div>
-      ))}
+    <div aria-hidden="true" className="flex flex-col gap-4 motion-reduce:*:animate-none">
+      <Skeleton className="h-14 rounded-xl" />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <Skeleton className="h-24 rounded-xl max-sm:col-span-2" />
+        <Skeleton className="h-24 rounded-xl" />
+        <Skeleton className="h-24 rounded-xl" />
+      </div>
+      <Skeleton className="h-96 rounded-xl" />
     </div>
   )
 }
 
 /* ---------- petits outils ---------- */
 
-/** L'heure, rafraîchie à intervalle régulier (seul l'indicateur de mise à jour en dépend). */
+/** L'heure, rafraîchie à intervalle régulier (seule la fraîcheur des mesures en dépend). */
 function useHorloge(pasMs: number): number {
   const [t, setT] = useState(() => Date.now())
   useEffect(() => {
@@ -550,52 +661,13 @@ function useAnnonce(donnees: ReponseStatut | null): string {
   return annonce
 }
 
-function Icone({ children, taille = 'size-4', className = '' }: { children: ReactNode; taille?: string; className?: string }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={`${taille} shrink-0 ${className}`}>
-      {children}
-    </svg>
-  )
+const GRAVITES: Readonly<Record<Gravite, { Icone: LucideIcon; couleur: string }>> = {
+  majeur: { Icone: CircleX, couleur: 'text-danger' },
+  mineur: { Icone: TriangleAlert, couleur: 'text-alerte' },
+  maintenance: { Icone: Wrench, couleur: 'text-info' },
 }
 
-function IconeEtat({ etat, className }: { etat: EtatService; className?: string }) {
-  if (etat === 'operationnel')
-    return (
-      <Icone className={className}>
-        <circle cx="12" cy="12" r="9" />
-        <path d="m8.5 12 2.5 2.5 4.5-5" />
-      </Icone>
-    )
-  if (etat === 'maintenance')
-    return (
-      <Icone className={className}>
-        <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z" />
-      </Icone>
-    )
-  if (etat === 'degrade')
-    return (
-      <Icone className={className}>
-        <path d="M10.3 4.2 2.6 17.5a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0Z" />
-        <path d="M12 9.5v4" />
-        <path d="M12 17h.01" />
-      </Icone>
-    )
-  return (
-    <Icone className={className}>
-      <circle cx="12" cy="12" r="9" />
-      <path d="m15 9-6 6" />
-      <path d="m9 9 6 6" />
-    </Icone>
-  )
-}
-
-const ICONE_GRAVITE: Readonly<Record<Gravite, { etat: EtatService; couleur: string }>> = {
-  majeur: { etat: 'panne', couleur: 'text-danger' },
-  mineur: { etat: 'degrade', couleur: 'text-alerte' },
-  maintenance: { etat: 'maintenance', couleur: 'text-info' },
-}
-
-function IconeGravite({ gravite, className = '' }: { gravite: Gravite; className?: string }) {
-  const { etat, couleur } = ICONE_GRAVITE[gravite]
-  return <IconeEtat etat={etat} className={`${couleur} ${className}`} />
+function IconeGravite({ gravite, className }: { gravite: Gravite; className?: string }) {
+  const { Icone, couleur } = GRAVITES[gravite]
+  return <Icone aria-hidden="true" className={cn('size-4 shrink-0', couleur, className)} />
 }
