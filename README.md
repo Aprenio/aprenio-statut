@@ -100,7 +100,7 @@ Le **1er de chaque mois**, la sonde ouvre un ticket « Rapport de disponibilité
 `rapport`), assigné comme les alertes : GitHub vous l'envoie par e-mail, à faire suivre à la direction. Il contient,
 pour chaque service de la page, la disponibilité du mois, l'objectif (**99,9 %**, réglable dans `sonde/services.mjs`)
 atteint ou non, le nombre d'incidents, la durée des interruptions et le temps de réponse moyen, puis la liste des
-incidents (avec vos messages) et des maintenances du mois. Sur la page : « Disponibilité mois par mois » (12 mois,
+incidents (avec vos messages) et des maintenances du mois. Sur la page : « Disponibilité mois par mois », qui s'ouvre d'un clic sur son titre (12 mois,
 « sous l'objectif » quand l'engagement n'est pas tenu).
 
 Pour voir à quoi il ressemble sans attendre : onglet **Actions** → **Sonde** → **Run workflow** → cocher « Envoyer le
