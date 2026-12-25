@@ -108,7 +108,7 @@ rapport du mois en cours ».
 
 ## Les temps de réponse
 
-Sous la carte, une petite courbe par service qui a un temps de réponse (pas les envois ni les fichiers), **à la même
+Sous les services, une petite courbe par service qui a un temps de réponse (pas les envois ni les fichiers), **à la même
 échelle** pour les comparer d'un coup d'œil : 24 heures (chaque vérification) ou 7 jours (médiane de chaque heure). Au
 survol, au toucher ou au clavier (flèches) : l'heure et le temps mesuré. Les échecs sont en rouge sous la courbe ; le
 seuil de lenteur (3 s) en pointillés quand l'échelle l'atteint. « Voir les valeurs » : le tableau, heure par heure ou
@@ -165,6 +165,8 @@ fiable (ci-dessus).
   `.github/ISSUE_TEMPLATE/maintenance.yml` (les essais vérifient qu'ils correspondent).
 - **Changer la page** : les fichiers de `src/`, puis `npm run build` (vérifie les types et met à jour `site/`, publié
   tel quel : à enregistrer avec la modification).
+- **Les composants** sont ceux de la plateforme (demande du 25/12/2026 : Dice UI partout) : Dice UI et shadcn/ui, code copié dans `src/components/ui` sous le même nom que dans le dépôt de la
+  plateforme (licence MIT), avec leurs couleurs dans `src/index.css`. Une mise à jour là-bas se recopie ici telle quelle.
 - **Essais** : `npm test` (la page, les règles, les vérifications et la liste des services ; relancés par GitHub à
   chaque modification).
 - **Voir la page en local** : `npm install`, puis `npm run dev` et http://localhost:5188/?demo
@@ -175,12 +177,15 @@ fiable (ci-dessus).
 
 | Fichier | Rôle |
 |---|---|
-| `src/statut/PageDeStatut.tsx` | la carte (services et leur ligne d'explication, barres, infobulle, pied, résumé, légende, historique) |
+| `src/statut/PageDeStatut.tsx` | la page : le bandeau (tout va bien, ou non), la période en trois chiffres, les services (pastille, barres, infobulle, légende), l'historique en frise, les mois |
+| `src/statut/TempsDeReponse.tsx` | les courbes des temps de réponse et leur tableau |
 | `src/statut/useStatut.ts` | la relecture toutes les 30 secondes |
 | `src/statut/api.ts` | la lecture de `statut.json` : vérification et remise en forme |
 | `src/statut/modele.ts` | la forme des données, les calculs, les formats français |
 | `src/statut/donneesDemo.ts` | les données fictives de la démonstration |
-| `src/index.css` | les couleurs (jetons de la plateforme Aprenio), clair et sombre |
+| `src/components/ui/` | les composants de Dice UI et de shadcn/ui, copiés de la plateforme |
+| `src/components/` | la pastille d'un état, le choix côte à côte, le logo |
+| `src/index.css` | les couleurs (celles de la plateforme Aprenio), clair et sombre |
 | `sonde/` | la sonde, ses vérifications, ses règles et la liste des services, avec leurs essais |
 
 Le moteur de construction est fixé à la version 4.68.4 (`overrides` dans `package.json`), celle de la plateforme :

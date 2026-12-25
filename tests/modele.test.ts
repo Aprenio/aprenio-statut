@@ -2,16 +2,20 @@
 // état actuel et résumé, historique, nombre de jours selon la largeur, formats français.
 import { describe, expect, it } from 'vitest'
 import {
+  chiffresPeriode,
   decalerDate,
   depuis,
   descriptionJour,
   disponibiliteGlobale,
   etatActuel,
   fenetreDeJours,
+  formatAnciennete,
   formatDateLongue,
   formatDuree,
+  formatMoisCourt,
   formatPourcentage,
   historiqueIncidents,
+  incidentsEnCours,
   nbJoursPourLargeur,
   niveauDuJour,
   resumeGlobal,
@@ -96,6 +100,30 @@ describe('l’état actuel et le résumé', () => {
   })
 })
 
+describe('la période en bref', () => {
+  it('la disponibilité moyenne des services, leurs incidents sans les maintenances, et le dernier terminé', () => {
+    const c = chiffresPeriode([
+      service('A', [jour('2026-12-02', 99, [incident('mineur', '2026-12-02T10:30:00Z', 'a1')]), jour('2026-12-03', 100, [incident('maintenance')])]),
+      service('B', [jour('2026-12-02', 100), jour('2026-12-03', 98, [incident('majeur', '2026-12-03T12:00:00Z', 'b1'), incident('mineur', null, 'b2')])]),
+      service('C', [jour('2026-12-02', null), jour('2026-12-03', null)]),
+    ])
+    expect(c.disponibilite).toBeCloseTo((99.5 + 99) / 2)
+    expect(c.incidents).toBe(3)
+    expect(c.dernier?.incident.id).toBe('b1')
+    expect(c.depuis).toBeNull()
+  })
+
+  it('un suivi plus court que la période dit depuis quand il mesure ; sans aucune mesure, rien n’est affirmé', () => {
+    expect(chiffresPeriode([service('A', [jour('2026-12-01', null), jour('2026-12-02', null), jour('2026-12-03', 100)])]).depuis).toBe('2026-12-03')
+    expect(chiffresPeriode([service('A', [jour('2026-12-01', null)])])).toEqual({ disponibilite: null, depuis: null, incidents: 0, dernier: null })
+  })
+
+  it('ce qui se passe en ce moment : les pannes avant les lenteurs, jamais une maintenance ni un incident fini', () => {
+    const liste = incidentsEnCours([service('A', [jour('2026-12-03', 99, [incident('mineur', null, 'lent'), incident('maintenance', null), incident('majeur', '2026-12-03T11:00:00Z', 'fini')])]), service('B', [jour('2026-12-03', 90, [incident('majeur', null, 'panne')])])])
+    expect(liste.map((l) => `${l.service}/${l.incident.id}`)).toEqual(['B/panne', 'A/lent'])
+  })
+})
+
 describe('les formats français', () => {
   it('pourcentages tronqués, jamais arrondis vers le haut', () => {
     expect([99.98, 99.999, 96.7361, 100, 99.98587].map(formatPourcentage)).toEqual([`99,98${ESP}%`, `99,99${ESP}%`, `96,73${ESP}%`, `100${ESP}%`, `99,98${ESP}%`])
@@ -103,6 +131,11 @@ describe('les formats français', () => {
 
   it('durées', () => {
     expect([47, 72, 120, 0.4].map(formatDuree)).toEqual([`47${ESP}min`, `1${ESP}h${ESP}12${ESP}min`, `2${ESP}h`, 'moins d’une minute'])
+  })
+
+  it('depuis combien de temps, en gros ; le mois en court pour un téléphone', () => {
+    expect([12, 59.6, 60, 23 * 60, 24 * 60, 12.5 * 24 * 60].map(formatAnciennete)).toEqual([`12${ESP}min`, `1${ESP}h`, `1${ESP}h`, `23${ESP}h`, `1${ESP}jour`, `12${ESP}jours`])
+    expect(['2026-12', '2026-05'].map(formatMoisCourt)).toEqual(['Déc.', 'Mai'])
   })
 
   it('dates longues, sans décalage de fuseau', () => {

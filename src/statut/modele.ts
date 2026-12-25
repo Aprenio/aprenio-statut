@@ -196,6 +196,38 @@ export function historiqueIncidents(services: readonly Service[]): LigneHistoriq
   return liste.sort((a, b) => Date.parse(b.incident.debut) - Date.parse(a.incident.debut))
 }
 
+/** Les incidents qui durent encore, les plus graves d'abord (une maintenance a sa propre annonce). */
+export function incidentsEnCours(services: readonly Service[]): LigneHistorique[] {
+  const liste = historiqueIncidents(services).filter((l) => l.incident.fin === null && l.incident.gravite !== 'maintenance')
+  return [...liste.filter((l) => l.incident.gravite === 'majeur'), ...liste.filter((l) => l.incident.gravite === 'mineur')]
+}
+
+/** Les chiffres en tête de page, maintenances annoncées à part. */
+export interface ChiffresPeriode {
+  /** la disponibilité moyenne des services, sur leurs jours mesurés ; null sans aucune mesure */
+  disponibilite: number | null
+  /** le premier jour mesuré (AAAA-MM-JJ) quand le suivi est plus court que la période affichée ; null : toute la période */
+  depuis: string | null
+  incidents: number
+  /** le dernier incident terminé */
+  dernier: LigneHistorique | null
+}
+
+export function chiffresPeriode(services: readonly Service[]): ChiffresPeriode {
+  const moyennes = services.flatMap((s) => disponibiliteGlobale(s.jours) ?? [])
+  const jours = services.flatMap((s) => s.jours)
+  const premier = jours.reduce<string | null>((p, j) => (j.disponibilite !== null && (p === null || j.date < p) ? j.date : p), null)
+  const debut = jours.reduce<string | null>((p, j) => (p === null || j.date < p ? j.date : p), null)
+  const incidents = historiqueIncidents(services).filter((l) => l.incident.gravite !== 'maintenance')
+  const finis = incidents.filter((l) => l.incident.fin !== null).sort((a, b) => Date.parse(b.incident.fin ?? '') - Date.parse(a.incident.fin ?? ''))
+  return {
+    disponibilite: moyennes.length ? moyennes.reduce((a, b) => a + b, 0) / moyennes.length : null,
+    depuis: premier === debut ? null : premier,
+    incidents: incidents.length,
+    dernier: finis[0] ?? null,
+  }
+}
+
 /** Combien de jours tiennent dans la largeur de la rangée : 90, sinon 60, sinon 30 (barres de 3 px au moins). */
 export function nbJoursPourLargeur(largeur: number): number {
   for (const n of [NB_JOURS, 60]) if (largeur >= n * BARRE_MIN + (n - 1) * ECART_BARRES) return n
@@ -229,6 +261,15 @@ export function formatDuree(minutes: number): string {
   return reste ? `${h}${ESPACE}h${ESPACE}${reste}${ESPACE}min` : `${h}${ESPACE}h`
 }
 
+/** « 47 min », « 5 h », « 1 jour », « 12 jours » : depuis combien de temps, en gros. */
+export function formatAnciennete(minutes: number): string {
+  if (minutes < 60) return formatDuree(minutes)
+  const heures = Math.floor(minutes / 60)
+  if (heures < 24) return `${heures}${ESPACE}h`
+  const jours = Math.floor(heures / 24)
+  return `${jours}${ESPACE}jour${jours > 1 ? 's' : ''}`
+}
+
 /** « Jeudi 3 décembre 2026 » (la date seule : aucun décalage de fuseau). */
 export function formatDateLongue(date: string): string {
   return majuscule(DATE_LONGUE.format(new Date(`${date}T00:00:00Z`)))
@@ -239,6 +280,13 @@ const NOM_MOIS = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeri
 /** « Décembre 2026 » (mois AAAA-MM). */
 export function formatMois(mois: string): string {
   return majuscule(NOM_MOIS.format(new Date(`${mois}-15T12:00:00Z`)))
+}
+
+const MOIS_COURT = new Intl.DateTimeFormat('fr-FR', { month: 'short', timeZone: 'UTC' })
+
+/** « Déc. » : l'en-tête d'une colonne sur téléphone (douze mois au plus : l'année ne manque pas). */
+export function formatMoisCourt(mois: string): string {
+  return majuscule(MOIS_COURT.format(new Date(`${mois}-15T12:00:00Z`)))
 }
 
 /** « 3 décembre ». */

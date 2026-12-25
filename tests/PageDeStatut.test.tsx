@@ -57,7 +57,29 @@ describe('la carte', () => {
     // sous le nom, ce que fait le service, en mots de tous les jours
     expect(within(ligne('Application Web')).getByText('Les pages de la plateforme')).toBeTruthy()
     expect(screen.getByText('Perturbation en cours : API')).toBeTruthy()
-    expect(screen.getByText('Historique des incidents (7)')).toBeTruthy()
+  })
+
+  it('la période en bref : la disponibilité, les incidents, celui qui dure, puis depuis quand il n’y en a plus', async () => {
+    await monter()
+    const bref = screen.getByRole('group', { name: 'La période en bref' })
+    expect(bref.textContent).toContain(`Disponibilité99,96${ESP}%en moyenne, sur les 90 derniers jours`)
+    expect(bref.textContent).toContain('Incidents5sur les 90 derniers jours')
+    expect(bref.textContent).toContain(`Incident en cours23${ESP}minAPI`)
+    await avancer(150_000)
+    expect(bref.textContent).toContain(`Sans incident1${ESP}minle dernier : API`)
+  })
+
+  it('l’historique en frise : cinq incidents d’abord, tous d’un clic', async () => {
+    await monter()
+    expect(screen.getByRole('heading', { name: 'Historique des incidents (7)' })).toBeTruthy()
+    const frise = screen.getByRole('list', { name: 'Incidents, du plus récent au plus ancien' })
+    expect(within(frise).getAllByRole('listitem')).toHaveLength(5)
+    expect(within(frise).getAllByRole('listitem')[0].textContent).toContain(`Temps de réponse élevésAPI · Incident mineur · en cours depuis 23${ESP}min`)
+    fireEvent.click(screen.getByRole('button', { name: 'Voir les 2 autres' }))
+    expect(within(frise).getAllByRole('listitem')).toHaveLength(7)
+    expect(frise.textContent).toContain('Latence élevée sur l’API')
+    fireEvent.click(screen.getByRole('button', { name: 'Voir moins' }))
+    expect(within(frise).getAllByRole('listitem')).toHaveLength(5)
   })
 
   it('la maintenance prévue sous le résumé ; le message de l’équipe dans l’infobulle ; la maintenance en bleu', async () => {
@@ -118,13 +140,13 @@ describe('la carte', () => {
 })
 
 describe('la disponibilité mois par mois', () => {
-  it('un tableau des mois, le mois en cours marqué, « sous l’objectif » quand l’engagement n’est pas tenu', async () => {
+  it('un service par ligne, un mois par colonne, « sous l’objectif » quand l’engagement n’est pas tenu', async () => {
     await monter()
-    expect(screen.getByText('Disponibilité mois par mois')).toBeTruthy()
-    const lignes = screen.getAllByRole('row').filter((l) => /\d{4}/.test(l.querySelector('th')?.textContent ?? ''))
-    expect(lignes.map((l) => l.querySelector('th')?.textContent)).toEqual(['Décembre 2026 (en cours)', 'Novembre 2026', 'Octobre 2026', 'Septembre 2026'])
-    const octobre = lignes[2].querySelectorAll('td')
-    expect(octobre[2].textContent).toBe(`99,89${ESP}% · sous l’objectif · 1 incident`)
+    expect(screen.getByRole('heading', { name: 'Disponibilité mois par mois' })).toBeTruthy()
+    // le nom entier du mois ; sur téléphone, un nom court que les lecteurs d'écran ignorent
+    expect(screen.getAllByRole('columnheader').map((c) => c.querySelector('span')?.textContent ?? c.textContent)).toEqual(['Service', 'Décembre 2026', 'Novembre 2026', 'Octobre 2026', 'Septembre 2026'])
+    const base = screen.getByRole('rowheader', { name: 'Base de données' }).closest('tr')!.querySelectorAll('td')
+    expect([...base].map((c) => c.textContent)).toEqual([`100${ESP}%`, `100${ESP}%`, `99,89${ESP}%sous l’objectif1 incident`, `100${ESP}%`])
     expect(screen.getByText(/Objectif : 99,9/)).toBeTruthy()
   })
 })
@@ -134,13 +156,12 @@ describe('la mise à jour automatique', () => {
     const charger = await monter()
     expect(charger).toHaveBeenCalledTimes(1)
     expect(screen.getByText('à l’instant')).toBeTruthy()
-    await avancer(12_000)
-    expect(screen.getByText('il y a 12 s')).toBeTruthy()
-    await avancer(18_000)
+    await avancer(30_000)
     expect(charger).toHaveBeenCalledTimes(2)
     visibilite('hidden')
     await avancer(90_000)
     expect(charger).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('il y a 1 min')).toBeTruthy()
     visibilite('visible')
     await avancer(0)
     expect(charger).toHaveBeenCalledTimes(3)
