@@ -71,7 +71,7 @@ describe('la carte', () => {
 
   it('l’historique en frise : cinq incidents d’abord, tous d’un clic', async () => {
     await monter()
-    expect(screen.getByRole('heading', { name: 'Historique des incidents (7)' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: /^Historique des incidents/ }).textContent).toBe('Historique des incidents (7)')
     const frise = screen.getByRole('list', { name: 'Incidents, du plus récent au plus ancien' })
     expect(within(frise).getAllByRole('listitem')).toHaveLength(5)
     expect(within(frise).getAllByRole('listitem')[0].textContent).toContain(`Temps de réponse élevésAPI · Incident mineur · en cours depuis 23${ESP}min`)
